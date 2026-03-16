@@ -1,0 +1,44 @@
+{
+  "name": "Estate Planner Chat",
+  
+  // Use docker-compose (not a single Dockerfile)
+  "dockerComposeFile": "docker-compose.yml",
+  
+  // VS Code attaches to this service (you get a terminal here)
+  "service": "app",
+  
+  // Working directory inside the container
+  "workspaceFolder": "/workspace",
+
+  // Run after the container is created (first time only)
+  // Installs Python deps + Node deps
+  "postCreateCommand": "poetry install && cd frontend && npm install",
+
+  // Ports forwarded from container to your Windows machine
+  // This is why http://localhost:8000 works in your browser
+  "forwardPorts": [8000, 5173, 7474, 7687],
+  
+  // VS Code extensions installed INSIDE the container
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",           // Python language support
+        "ms-python.vscode-pylance",    // Python type checking
+        "charliermarsh.ruff",          // Linter + formatter
+        "dbaeumer.vscode-eslint",      // JavaScript linting
+        "esbenp.prettier-vscode"       // JavaScript formatting
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true
+        },
+        "[javascript][javascriptreact]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode",
+          "editor.formatOnSave": true
+        }
+      }
+    }
+  }
+}
