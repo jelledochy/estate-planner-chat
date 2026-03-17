@@ -34,8 +34,16 @@ WORKDIR /workspace
 # ---- Install Python dependencies (cached layer) ----
 # Copy ONLY dependency files first. If your code changes but deps don't,
 # Docker reuses this cached layer → rebuilds take seconds, not minutes.
-COPY pyproject.toml poetry.lock ./
-RUN poetry install --no-interaction --no-ansi --no-root
+#
+# NOTE: "poetry.lock*" uses a glob pattern — the asterisk makes the file
+# OPTIONAL for COPY. On first clone, poetry.lock won't exist yet (Poetry
+# generates it). Without the asterisk, docker build would fail with
+# "COPY failed: file not found". With it, Docker silently skips the
+# missing file, and "poetry lock" below generates it before install.
+# Once generated, commit poetry.lock to git so subsequent builds use the
+# cached dependency layer and everyone gets identical versions.
+COPY pyproject.toml poetry.lock* ./
+RUN poetry lock --no-interaction && poetry install --no-interaction --no-ansi --no-root
 
 # ---- Copy the rest of the app ----
 COPY . .

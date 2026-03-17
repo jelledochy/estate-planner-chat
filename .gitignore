@@ -6,3 +6,4 @@ backend/data/chroma_db/
 backend/data/pdfs/
 backend/data/extracted/
 .ruff_cache/
+plan/
