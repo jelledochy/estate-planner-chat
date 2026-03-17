@@ -11,8 +11,8 @@
   "workspaceFolder": "/workspace",
 
   // Run after the container is created (first time only)
-  // Installs Python deps + Node deps
-  "postCreateCommand": "poetry install && cd frontend && npm install",
+  // Frontend deps only (Python deps are baked into the image)
+  "postCreateCommand": "cd frontend && npm install",
 
   // Ports forwarded from container to your Windows machine
   // This is why http://localhost:8000 works in your browser
