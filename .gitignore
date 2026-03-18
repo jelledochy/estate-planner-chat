@@ -7,3 +7,5 @@ backend/data/extracted/
 .ruff_cache/
 plan/
 .venv
+.docker-local
+backend/preprocessing/prompts/
