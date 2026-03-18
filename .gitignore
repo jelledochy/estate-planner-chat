@@ -7,3 +7,4 @@ backend/data/pdfs/
 backend/data/extracted/
 .ruff_cache/
 plan/
+.venv
