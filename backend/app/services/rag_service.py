@@ -18,8 +18,37 @@ EMBEDDING_MODEL_NAME = "paraphrase-multilingual-MiniLM-L12-v2"
 CHUNK_INDEX_PATTERN = re.compile(r"-c(?P<chunk_index>\d+)$")
 DOCUMENT_ID_PATTERN = re.compile(r"^(?P<document_id>.+)-p\d+-c\d+$")
 
+PERSON_QUERY_MARKERS = (
+    "who",
+    "whom",
+    "which person",
+    "which people",
+    "what person",
+    "what people",
+    "person",
+    "people",
+    "name",
+    "names",
+)
+
+NON_PERSON_NAME_MARKERS = (
+    "the donor",
+    "the donors",
+    "the donee",
+    "the parties",
+    "the party",
+    "insert",
+    "loan amount",
+    "secured property",
+    "authorized signatory",
+    "prior donations",
+    "euros",
+)
+
 
 class RAGService:
+    """Simple runtime RAG search over persisted Chroma embeddings."""
+
     def __init__(
         self,
         *,
@@ -44,10 +73,16 @@ class RAGService:
         query_text = query.strip()
         if not query_text:
             return []
+        if top_k < 1:
+            raise ValueError("top_k must be >= 1")
 
         where, person_names_filter = self._build_chroma_where(filters)
-        n_results = top_k * 5 if person_names_filter else top_k
-        n_results = min(max(n_results, top_k), 100)
+        is_person_query = self._is_person_query(query_text)
+
+        if person_names_filter or is_person_query:
+            n_results = min(max(top_k * 3, top_k), 100)
+        else:
+            n_results = top_k
 
         query_embedding = self._encode_query(query_text)
         raw_result = self._collection.query(
@@ -56,6 +91,7 @@ class RAGService:
             where=where or None,
             include=["documents", "metadatas"],
         )
+
         chunks = self._deserialize_chunks(raw_result)
 
         if person_names_filter:
@@ -65,6 +101,11 @@ class RAGService:
                 for chunk in chunks
                 if any(name.casefold() in wanted for name in chunk.metadata.person_names_mentioned)
             ]
+
+        if is_person_query:
+            with_names = [chunk for chunk in chunks if self._has_real_person_name(chunk)]
+            without_names = [chunk for chunk in chunks if not self._has_real_person_name(chunk)]
+            chunks = with_names + without_names
 
         return chunks[:top_k]
 
@@ -101,9 +142,8 @@ class RAGService:
         if document_ids:
             clauses.append({"document_id": {"$in": document_ids}})
 
-        where: dict[str, Any]
         if not clauses:
-            where = {}
+            where: dict[str, Any] = {}
         elif len(clauses) == 1:
             where = clauses[0]
         else:
@@ -113,6 +153,7 @@ class RAGService:
             normalized_filters.get("person_names")
             or normalized_filters.get("person_names_mentioned")
         )
+
         return where, person_names_filter
 
     def _deserialize_chunks(self, query_result: dict[str, Any]) -> list[DocumentChunk]:
@@ -173,8 +214,7 @@ class RAGService:
             return [normalized] if normalized else []
 
         values = value if isinstance(value, list) else [value]
-        normalized_values = [str(item).strip() for item in values if str(item).strip()]
-        return normalized_values
+        return [str(item).strip() for item in values if str(item).strip()]
 
     @staticmethod
     def _deserialize_person_names(value: Any) -> list[str]:
@@ -193,6 +233,23 @@ class RAGService:
             if isinstance(parsed, list):
                 return [str(item).strip() for item in parsed if str(item).strip()]
         return []
+
+    @staticmethod
+    def _is_person_query(query: str) -> bool:
+        query_lower = query.casefold()
+        return any(marker in query_lower for marker in PERSON_QUERY_MARKERS)
+
+    @staticmethod
+    def _has_real_person_name(chunk: DocumentChunk) -> bool:
+        for raw_name in chunk.metadata.person_names_mentioned:
+            name = raw_name.strip()
+            if not name:
+                continue
+            lowered = name.casefold()
+            if any(marker in lowered for marker in NON_PERSON_NAME_MARKERS):
+                continue
+            return True
+        return False
 
     @staticmethod
     def _coerce_int(value: Any, *, default: int) -> int:

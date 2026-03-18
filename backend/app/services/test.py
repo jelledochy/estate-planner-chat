@@ -8,7 +8,7 @@ def main():
     print("hits:", len(chunks))
     for c in chunks:
         print(c.metadata.document_id, c.metadata.document_type, c.metadata.page_numbers)
-        print(c.text[:160], "\n")
+        print(c.text, "\n")
 
 if __name__ == "__main__":
     main()
