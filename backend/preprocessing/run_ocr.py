@@ -4,7 +4,7 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import fitz
@@ -59,8 +59,8 @@ def infer_document_type(document_id: str, manifest_types: dict[str, str]) -> str
         return manifest_types[document_id]
 
     exact_map = {
-        "poa_010": "power_of_attorney_general",
-        "poa_011": "power_of_attorney_limited",
+        "poa_010": "power_of_attorney",
+        "poa_011": "power_of_attorney",
         "will_012": "notarial_will",
         "will_013": "notarial_will",
         "mortgage_014": "mortgage_deed",
@@ -107,7 +107,7 @@ def extract_document(pdf_path: Path, *, document_type: str) -> ExtractedDocument
         pages=pages,
         full_text=full_text,
         extraction_method="pymupdf",
-        extracted_at=datetime.now(timezone.utc),
+        extracted_at=datetime.now(UTC),
     )
 
 

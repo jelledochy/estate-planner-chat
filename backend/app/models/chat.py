@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import date
+import datetime as dt
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.models import AppBaseModel
 from app.models.documents import DocumentType
@@ -13,8 +13,8 @@ class ChatFilters(AppBaseModel):
     document_types: list[DocumentType | str] = Field(default_factory=list)
     person_names: list[str] = Field(default_factory=list)
     document_ids: list[str] = Field(default_factory=list)
-    date_from: date | None = None
-    date_to: date | None = None
+    date_from: dt.date | None = None
+    date_to: dt.date | None = None
 
 
 class ChatRequest(AppBaseModel):
@@ -37,8 +37,28 @@ class StructuredTransaction(AppBaseModel):
     to_parties: list[str] = Field(default_factory=list)
     property_address: str | None = None
     amount: int | None = Field(default=None, ge=0)
-    date: date | None = None
+    date: dt.date | None = None
     source_document_id: str | None = None
+
+    @model_validator(mode="after")
+    def validate_business_rules(self) -> StructuredTransaction:
+        if self.date and self.date > dt.date.today():
+            raise ValueError("future dates are not allowed")
+
+        has_meaningful_content = any(
+            [
+                self.transaction_type,
+                self.from_parties,
+                self.to_parties,
+                self.property_address,
+                self.amount is not None,
+                self.date,
+            ]
+        )
+        if not has_meaningful_content:
+            raise ValueError("transaction is empty")
+
+        return self
 
 
 class StructuredAnswer(AppBaseModel):
@@ -46,7 +66,12 @@ class StructuredAnswer(AppBaseModel):
     transactions: list[StructuredTransaction] = Field(default_factory=list)
     people: list[str] = Field(default_factory=list)
     properties: list[str] = Field(default_factory=list)
-    uncertainties: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_not_empty(self) -> StructuredAnswer:
+        if not any([self.summary, self.transactions, self.people, self.properties]):
+            raise ValueError("structured answer is empty")
+        return self
 
 
 class ChatResponse(AppBaseModel):
@@ -54,3 +79,5 @@ class ChatResponse(AppBaseModel):
     sources: list[SourceDocument] = Field(default_factory=list)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     structured_answer: StructuredAnswer | None = None
+    is_uncertain: bool = False
+    uncertainty_message: str | None = None

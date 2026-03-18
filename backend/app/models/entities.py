@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+import datetime as dt
 from enum import Enum
 
 from pydantic import Field
@@ -19,7 +19,7 @@ class TransactionType(str, Enum):
 
 class Person(AppBaseModel):
     name: str = Field(..., min_length=1)
-    birth_date: date | None = None
+    birth_date: dt.date | None = None
     role_in_family: str | None = None
     aliases: list[str] = Field(default_factory=list)
 
@@ -34,7 +34,7 @@ class Transaction(AppBaseModel):
     transaction_type: TransactionType
     amount: int | None = Field(default=None, ge=0)
     currency: str = "EUR"
-    date: date | None = None
+    date: dt.date | None = None
     parties: dict[str, list[str]] = Field(default_factory=dict)
     property_address: str | None = None
     document_id: str | None = None
@@ -46,6 +46,6 @@ class PowerOfAttorney(AppBaseModel):
     attorney: str = Field(..., min_length=1)
     rights: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)
-    expiry: date | None = None
+    expiry: dt.date | None = None
     scope: str | None = None
     document_id: str | None = None
