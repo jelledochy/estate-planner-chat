@@ -1,89 +1,42 @@
-version: "3.8"
-
 services:
-  # ===============================================================
-  # APP — The main development container (Python + Node + Tesseract)
-  # ===============================================================
-  # This is where VS Code opens. You get a terminal here.
   app:
     build:
-      context: ..                    # Build from project root (needs pyproject.toml)
+      context: ..
       dockerfile: backend/Dockerfile
     volumes:
-      # Mount your project folder into the container.
-      # When you edit a file in VS Code, it's INSTANTLY reflected inside.
-      # ":cached" = performance optimization for Windows/Mac.
       - ..:/workspace:cached
     ports:
-      - "8000:8000"                  # FastAPI → http://localhost:8000
+      - "8000:8000"
+      - "8501:8501"
     environment:
-      # These env vars are available inside the container.
-      # ${OPENAI_API_KEY} reads from your .env file (see "env_file" below).
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      #
-      # DOCKER DNS: "neo4j" here is NOT a URL — it's the service name below.
-      # Docker-compose creates a private network and registers each service
-      # name as a hostname. So "neo4j" resolves to the Neo4j container's IP.
-      # This ONLY works between containers. From your browser, use "localhost".
-      - NEO4J_URI=bolt://neo4j:7687
-      - NEO4J_USER=neo4j
-      - NEO4J_PASSWORD=estate-planner-dev
-      - CHROMA_DB_PATH=/workspace/backend/data/chroma_db
+      OPENAI_API_KEY: ${OPENAI_API_KEY-}
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: estate-planner-dev
+      CHROMA_DB_PATH: /workspace/backend/data/chroma_db
     env_file:
-      - ../.env                      # Load OPENAI_API_KEY from .env file
+      - path: ../.env
+        required: false
     depends_on:
-      # Don't start the app until Neo4j is healthy (accepting connections).
-      # Without this, your app might crash on startup because Neo4j isn't ready.
       neo4j:
         condition: service_healthy
-    # Keep container running so VS Code can attach to it.
-    # You'll start uvicorn manually in the terminal.
     command: sleep infinity
 
-  # ===============================================================
-  # FRONTEND — React dev server
-  # ===============================================================
-  frontend:
-    build:
-      context: ../frontend
-      dockerfile: Dockerfile
-    volumes:
-      # Mount frontend code for live editing
-      - ../frontend:/workspace/frontend:cached
-      # IMPORTANT: This anonymous volume prevents the host's node_modules
-      # (which may be empty or have Windows binaries) from overwriting
-      # the container's node_modules (which has Linux binaries).
-      - /workspace/frontend/node_modules
-    ports:
-      - "5173:5173"                  # Vite → http://localhost:5173
-    environment:
-      - VITE_API_URL=http://localhost:8000
-
-  # ===============================================================
-  # NEO4J — Knowledge graph database
-  # ===============================================================
-  # This runs the official Neo4j Community Edition image.
-  # You don't build this — Docker downloads it automatically.
   neo4j:
-    image: neo4j:5-community         # Pre-built image from Docker Hub
+    image: neo4j:5-community
     ports:
-      - "7474:7474"                  # Neo4j Browser UI → http://localhost:7474
-      - "7687:7687"                  # Bolt protocol (Python driver uses this)
+      - "7474:7474"
+      - "7687:7687"
     environment:
-      - NEO4J_AUTH=neo4j/estate-planner-dev   # username/password
-      - NEO4J_PLUGINS=["apoc"]               # Useful graph utility functions
+      NEO4J_AUTH: neo4j/estate-planner-dev
+      NEO4J_PLUGINS: '["apoc"]'
     volumes:
-      # Named volume = data survives container restarts and rebuilds.
-      # Without this, your graph data would be lost every time you rebuild.
       - neo4j_data:/data
     healthcheck:
-      # Docker runs this command every 10 seconds to check if Neo4j is ready.
-      # The "app" service waits for this to succeed before starting.
       test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "estate-planner-dev", "RETURN 1"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-# Named volumes persist data across container rebuilds
 volumes:
   neo4j_data:
