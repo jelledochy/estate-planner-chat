@@ -17,6 +17,7 @@ DEFAULT_SUBGRAPH_DEPTH = 2
 MAX_ALLOWED_NODES = 500
 MAX_ALLOWED_DEPTH = 3
 DEFAULT_MAX_SEED_PEOPLE = 3
+DEFAULT_MAX_SEED_PROPERTIES = 3
 
 DOCUMENT_ID_PATTERN = re.compile(r"\b[a-z]+(?:_[a-z]+)*_\d{3}\b", flags=re.IGNORECASE)
 TOKEN_PATTERN = re.compile(r"[a-z0-9]+", flags=re.IGNORECASE)
@@ -95,6 +96,7 @@ class GraphService:
             auth=(neo4j_user, neo4j_password),
         )
         self._person_names_cache: list[str] | None = None
+        self._property_addresses_cache: list[str] | None = None
 
     def close(self) -> None:
         if self._owns_driver:
@@ -186,25 +188,35 @@ class GraphService:
         depth: int = DEFAULT_SUBGRAPH_DEPTH,
         max_nodes: int = DEFAULT_MAX_NODES,
         max_seed_people: int = DEFAULT_MAX_SEED_PEOPLE,
+        max_seed_properties: int = DEFAULT_MAX_SEED_PROPERTIES,
     ) -> dict[str, Any]:
-        """Limit the graph using people/document IDs/relationship hints in the incoming query."""
+        """Limit the graph using people/property/document/relationship hints in a query."""
         query_text = query.strip()
         safe_depth = self._sanitize_depth(depth)
         safe_limit = self._sanitize_limit(max_nodes, default=DEFAULT_MAX_NODES)
-        seed_limit = self._sanitize_limit(max_seed_people, default=DEFAULT_MAX_SEED_PEOPLE)
+        people_seed_limit = self._sanitize_limit(max_seed_people, default=DEFAULT_MAX_SEED_PEOPLE)
+        property_seed_limit = self._sanitize_limit(
+            max_seed_properties,
+            default=DEFAULT_MAX_SEED_PROPERTIES,
+        )
 
         if not query_text:
             graph = self.get_full_graph(max_nodes=safe_limit)
             graph["meta"] = {
                 "strategy": "full_graph_fallback",
                 "matched_people": [],
+                "matched_properties": [],
                 "matched_document_ids": [],
                 "relationship_type": None,
             }
             return graph
 
         relationship_type = self._infer_relationship_type(query_text)
-        matched_people = self._match_people_in_query(query_text, max_people=seed_limit)
+        matched_people = self._match_people_in_query(query_text, max_people=people_seed_limit)
+        matched_properties = self._match_properties_in_query(
+            query_text,
+            max_properties=property_seed_limit,
+        )
         matched_document_ids = self._extract_document_ids(query_text)
 
         node_rows: list[dict[str, Any]]
@@ -217,6 +229,14 @@ class GraphService:
                 fuzzy_match=False,
             )
             strategy = "person_match"
+        elif matched_properties:
+            node_rows = self._fetch_nodes_for_properties(
+                matched_properties,
+                depth=safe_depth,
+                limit=safe_limit,
+                fuzzy_match=False,
+            )
+            strategy = "property_match"
         elif matched_document_ids:
             node_rows = self._fetch_nodes_for_documents(
                 matched_document_ids,
@@ -236,6 +256,7 @@ class GraphService:
             graph["meta"] = {
                 "strategy": "full_graph_fallback",
                 "matched_people": matched_people,
+                "matched_properties": matched_properties,
                 "matched_document_ids": matched_document_ids,
                 "relationship_type": relationship_type,
             }
@@ -248,6 +269,7 @@ class GraphService:
         graph["meta"] = {
             "strategy": strategy,
             "matched_people": matched_people,
+            "matched_properties": matched_properties,
             "matched_document_ids": matched_document_ids,
             "relationship_type": relationship_type,
         }
@@ -309,6 +331,48 @@ class GraphService:
             query,
             {
                 "person_names": names,
+                "limit": limit,
+            },
+        )
+    def _fetch_nodes_for_properties(
+        self,
+        property_addresses: list[str],
+        *,
+        depth: int,
+        limit: int,
+        fuzzy_match: bool,
+    ) -> list[dict[str, Any]]:
+        addresses = [address.strip() for address in property_addresses if address.strip()]
+        if not addresses:
+            return []
+
+        where_clause = (
+            "toLower(pr.address) CONTAINS toLower(address)"
+            if fuzzy_match
+            else "toLower(pr.address) = toLower(address)"
+        )
+
+        query = f"""
+        MATCH (pr:Property)
+        WHERE any(address IN $property_addresses WHERE {where_clause})
+        OPTIONAL MATCH path = (pr)-[*1..{depth}]-(neighbor)
+        WITH collect(DISTINCT pr) + collect(DISTINCT neighbor) AS nodes
+        UNWIND nodes AS node
+        WITH DISTINCT node
+        WHERE node IS NOT NULL
+        RETURN
+            elementId(node) AS element_id,
+            labels(node) AS labels,
+            properties(node) AS properties
+        ORDER BY
+            coalesce(head(labels(node)), "Node"),
+            coalesce(node.name, node.address, node.document_id, elementId(node))
+        LIMIT $limit
+        """
+        return self._run_read(
+            query,
+            {
+                "property_addresses": addresses,
                 "limit": limit,
             },
         )
@@ -635,6 +699,53 @@ class GraphService:
             if len(unique_names) >= max_people:
                 break
         return unique_names
+    def _match_properties_in_query(
+        self,
+        query_text: str,
+        *,
+        max_properties: int,
+    ) -> list[str]:
+        property_addresses = self._load_property_addresses()
+        if not property_addresses:
+            return []
+
+        normalized_query = query_text.casefold()
+        query_tokens = set(self._tokenize(normalized_query))
+        scored: list[tuple[int, int, str]] = []
+
+        for address in property_addresses:
+            lowered_address = address.casefold()
+            if lowered_address in normalized_query:
+                score = 120 + len(lowered_address)
+                scored.append((score, len(address), address))
+                continue
+
+            tokens = [token for token in self._tokenize(lowered_address) if len(token) > 2]
+            overlap = sum(1 for token in tokens if token in query_tokens)
+            has_house_number_match = any(token.isdigit() and token in query_tokens for token in tokens)
+
+            if overlap >= 2 or (overlap >= 1 and has_house_number_match):
+                bonus = 20 if has_house_number_match else 0
+                scored.append((overlap + bonus, len(address), address))
+
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        unique_addresses: list[str] = []
+        for _, _, address in scored:
+            if address in unique_addresses:
+                continue
+            unique_addresses.append(address)
+            if len(unique_addresses) >= max_properties:
+                break
+        return unique_addresses
+
+    def _load_property_addresses(self) -> list[str]:
+        if self._property_addresses_cache is not None:
+            return self._property_addresses_cache
+
+        rows = self._run_read("MATCH (p:Property) RETURN p.address AS address ORDER BY p.address")
+        addresses = [str(row.get("address") or "").strip() for row in rows if row.get("address")]
+        self._property_addresses_cache = addresses
+        return addresses
 
     def _load_person_names(self) -> list[str]:
         if self._person_names_cache is not None:

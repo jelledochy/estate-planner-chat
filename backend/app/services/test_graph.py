@@ -36,6 +36,12 @@ def parse_args() -> argparse.Namespace:
         help="Maximum person matches extracted from query (default: 3).",
     )
     parser.add_argument(
+        "--max-seed-properties",
+        type=int,
+        default=3,
+        help="Maximum property matches extracted from query (default: 3).",
+    )
+    parser.add_argument(
         "--full",
         action="store_true",
         help="Return the full graph instead of query-limited subgraph.",
@@ -60,10 +66,11 @@ def _format_meta(meta: dict[str, Any] | None) -> str:
 
     strategy = meta.get("strategy")
     people = ", ".join(meta.get("matched_people", [])) or "-"
+    properties = ", ".join(meta.get("matched_properties", [])) or "-"
     doc_ids = ", ".join(meta.get("matched_document_ids", [])) or "-"
     relation = meta.get("relationship_type") or "-"
     return (
-        f"strategy={strategy} | matched_people={people} | "
+        f"strategy={strategy} | matched_people={people} | matched_properties={properties} | "
         f"matched_document_ids={doc_ids} | relationship_type={relation}"
     )
 
@@ -111,6 +118,7 @@ def main() -> None:
                 depth=args.depth,
                 max_nodes=args.max_nodes,
                 max_seed_people=args.max_seed_people,
+                max_seed_properties=args.max_seed_properties,
             )
 
     _print_readable_graph(graph)
