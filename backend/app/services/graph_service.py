@@ -266,6 +266,8 @@ class GraphService:
         if relationship_type and not graph["edges"]:
             graph = self._build_graph_payload(node_rows)
 
+        graph = self._prune_isolated_nodes(graph)
+
         graph["meta"] = {
             "strategy": strategy,
             "matched_people": matched_people,
@@ -527,6 +529,31 @@ class GraphService:
             )
 
         return {"nodes": nodes, "edges": edges}
+
+    def _prune_isolated_nodes(self, graph: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+        nodes = graph.get("nodes") or []
+        edges = graph.get("edges") or []
+        if not nodes or not edges:
+            return {"nodes": nodes, "edges": edges}
+
+        connected_node_ids: set[str] = set()
+        for edge in edges:
+            source = str(edge.get("source") or "").strip()
+            target = str(edge.get("target") or "").strip()
+            if source:
+                connected_node_ids.add(source)
+            if target:
+                connected_node_ids.add(target)
+
+        if not connected_node_ids:
+            return {"nodes": [], "edges": edges}
+
+        filtered_nodes = [
+            node
+            for node in nodes
+            if str(node.get("id") or "").strip() in connected_node_ids
+        ]
+        return {"nodes": filtered_nodes, "edges": edges}
 
     def _format_node(self, row: dict[str, Any]) -> dict[str, Any]:
         element_id = str(row.get("element_id") or "")
