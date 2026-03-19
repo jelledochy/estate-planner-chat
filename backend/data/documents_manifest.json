@@ -1,0 +1,380 @@
+[
+  {
+    "document_id": "certificate_016",
+    "filename": "certificate_016.pdf",
+    "type": "family_composition_certificate",
+    "date": "2024-04-19",
+    "parties": {
+      "family_members": [
+        "Hendrik Janssen",
+        "Maria Janssen-De Vos",
+        "Thomas Janssen",
+        "Sarah Janssen-Peeters",
+        "Emma Janssen",
+        "Lucas Vermeer",
+        "Sophie Janssen"
+      ]
+    },
+    "property": null,
+    "amount": null,
+    "references": [],
+    "notes": "Formally describe the family relationships relevant for estate planning"
+  },
+  {
+    "document_id": "donation_money_006",
+    "filename": "donation_money_006.pdf",
+    "type": "monetary_donation",
+    "date": "2019-12-03",
+    "parties": {
+      "donors": [
+        "Hendrik Janssen",
+        "Maria Janssen-De Vos"
+      ],
+      "donees": [
+        "Thomas Janssen"
+      ]
+    },
+    "property": null,
+    "amount": 50000,
+    "references": [],
+    "notes": "The donation is made as an advance on inheritance"
+  },
+  {
+    "document_id": "donation_money_007",
+    "filename": "donation_money_007.pdf",
+    "type": "monetary_donation",
+    "date": "2021-07-09",
+    "parties": {
+      "donors": [
+        "Hendrik Janssen",
+        "Maria Janssen-De Vos"
+      ],
+      "donees": [
+        "Emma Janssen"
+      ]
+    },
+    "property": null,
+    "amount": 50000,
+    "references": [
+      "donation_money_006"
+    ],
+    "notes": "Mention that the donation is motivated by the parents' wish to preserve balance between their children"
+  },
+  {
+    "document_id": "donation_money_008",
+    "filename": "donation_money_008.pdf",
+    "type": "monetary_donation",
+    "date": "2023-09-15",
+    "parties": {
+      "donors": [
+        "Hendrik Janssen",
+        "Maria Janssen-De Vos"
+      ],
+      "donees": [
+        "Sophie Janssen"
+      ]
+    },
+    "property": null,
+    "amount": 15000,
+    "references": [],
+    "notes": "Sophie is the granddaughter of the donors and daughter of Thomas Janssen"
+  },
+  {
+    "document_id": "donation_money_009",
+    "filename": "donation_money_009.pdf",
+    "type": "monetary_donation",
+    "date": "2025-07-04",
+    "parties": {
+      "donors": [
+        "Hendrik Janssen",
+        "Maria Janssen-De Vos"
+      ],
+      "donees": [
+        "Sophie Janssen"
+      ]
+    },
+    "property": null,
+    "amount": 30000,
+    "references": [
+      "donation_money_008"
+    ],
+    "notes": "This is a second financial gift to Sophie, following earlier educational support in 2023"
+  },
+  {
+    "document_id": "donation_property_005",
+    "filename": "donation_property_005.pdf",
+    "type": "property_donation",
+    "date": "2022-04-21",
+    "parties": {
+      "donors": [
+        "Hendrik Janssen"
+      ],
+      "donees": [
+        "Emma Janssen",
+        "Lucas Vermeer"
+      ]
+    },
+    "property": {
+      "address": "Zeedijk 45, 8300 Knokke-Heist, Belgium",
+      "type": "apartment",
+      "cadastral_ref": "Knokke-Heist, 2nd division, section C, number 1187/K"
+    },
+    "amount": 380000,
+    "references": [
+      "purchase_002"
+    ],
+    "notes": "Reference Hendrik's acquisition of the property in the deed dated 18 June 1998"
+  },
+  {
+    "document_id": "mortgage_014",
+    "filename": "mortgage_014.pdf",
+    "type": "mortgage_deed",
+    "date": "2024-02-06",
+    "parties": {
+      "borrowers": [
+        "Thomas Janssen",
+        "Sarah Janssen-Peeters"
+      ],
+      "lenders": [
+        "Belfius Bank NV"
+      ]
+    },
+    "property": {
+      "address": "Kerkstraat 12, 8000 Bruges, Belgium",
+      "type": "house",
+      "cadastral_ref": "Bruges, 1st division, section A, number 245/B"
+    },
+    "amount": 80000,
+    "references": [
+      "sale_004"
+    ],
+    "notes": "Indicate that Thomas and Sarah own the property following the 2020 transfer"
+  },
+  {
+    "document_id": "poa_010",
+    "filename": "poa_010.pdf",
+    "type": "general_power_of_attorney_(volmacht___procuration)",
+    "date": "2021-11-02",
+    "parties": {
+      "grantors": [
+        "Hendrik Janssen"
+      ],
+      "attorneys": [
+        "Emma Janssen"
+      ]
+    },
+    "property": null,
+    "amount": null,
+    "references": [],
+    "notes": "Hendrik wishes to organize his affairs prudently in light of advancing age and possible future health concerns"
+  },
+  {
+    "document_id": "poa_011",
+    "filename": "poa_011.pdf",
+    "type": "limited_power_of_attorney_(volmacht___procuration)",
+    "date": "2023-03-17",
+    "parties": {
+      "grantors": [
+        "Maria Janssen-De Vos"
+      ],
+      "attorneys": [
+        "Thomas Janssen"
+      ]
+    },
+    "property": null,
+    "amount": null,
+    "references": [],
+    "notes": "Maria wishes to put in place a more limited and cautious mandate than Hendrik's broader power of attorney"
+  },
+  {
+    "document_id": "purchase_001",
+    "filename": "purchase_001.pdf",
+    "type": "purchase_contract",
+    "date": "1985-09-12",
+    "parties": {
+      "buyers": [
+        "Hendrik Janssen",
+        "Maria Janssen-De Vos",
+        "purchasing together"
+      ],
+      "sellers": [
+        "De Bruyne Vastgoed NV"
+      ]
+    },
+    "property": {
+      "address": "Kerkstraat 12, 8000 Bruges, Belgium",
+      "type": "family house",
+      "cadastral_ref": "Bruges, 1st division, section A, number 245/B"
+    },
+    "amount": 85000,
+    "references": [],
+    "notes": "This is the first major family property acquisition"
+  },
+  {
+    "document_id": "purchase_002",
+    "filename": "purchase_002.pdf",
+    "type": "purchase_contract",
+    "date": "1998-06-18",
+    "parties": {
+      "buyers": [
+        "Hendrik Janssen"
+      ],
+      "sellers": [
+        "North Sea Residence BVBA"
+      ]
+    },
+    "property": {
+      "address": "Zeedijk 45, 8300 Knokke-Heist, Belgium",
+      "type": "coastal apartment",
+      "cadastral_ref": "Knokke-Heist, 2nd division, section C, number 1187/K"
+    },
+    "amount": 150000,
+    "references": [],
+    "notes": "Hendrik is acquiring the apartment as a private investment and holiday property"
+  },
+  {
+    "document_id": "purchase_003",
+    "filename": "purchase_003.pdf",
+    "type": "purchase_contract",
+    "date": "2015-05-07",
+    "parties": {
+      "buyers": [
+        "Thomas Janssen",
+        "Sarah Janssen-Peeters",
+        "purchasing together"
+      ],
+      "sellers": [
+        "Urban Living Projects NV"
+      ]
+    },
+    "property": {
+      "address": "Stationsstraat 8, 9000 Ghent, Belgium",
+      "type": "apartment",
+      "cadastral_ref": "Ghent, 3rd division, section F, number 904/M"
+    },
+    "amount": 210000,
+    "references": [],
+    "notes": "This is Thomas and Sarah's first jointly owned residential apartment"
+  },
+  {
+    "document_id": "purchase_017",
+    "filename": "purchase_017.pdf",
+    "type": "purchase_contract",
+    "date": "2023-11-10",
+    "parties": {
+      "buyers": [
+        "Emma Janssen",
+        "Lucas Vermeer",
+        "purchasing together"
+      ],
+      "sellers": [
+        "Park Residence Development NV"
+      ]
+    },
+    "property": {
+      "address": "Parkweg 3, 2018 Antwerp, Belgium",
+      "type": "townhouse / family residence",
+      "cadastral_ref": "Antwerp, 6th division, section D, number 677/P"
+    },
+    "amount": 450000,
+    "references": [
+      "donation_money_007"
+    ],
+    "notes": "Plausibly mention that the buyers contribute personal funds originating in part from prior family support without turning the deed into a narrative history"
+  },
+  {
+    "document_id": "sale_004",
+    "filename": "sale_004.pdf",
+    "type": "sale_deed",
+    "date": "2020-10-14",
+    "parties": {
+      "sellers": [
+        "Hendrik Janssen",
+        "Maria Janssen-De Vos"
+      ],
+      "buyers": [
+        "Thomas Janssen",
+        "Sarah Janssen-Peeters"
+      ]
+    },
+    "property": {
+      "address": "Kerkstraat 12, 8000 Bruges, Belgium",
+      "type": "family house",
+      "cadastral_ref": "Bruges, 1st division, section A, number 245/B"
+    },
+    "amount": 320000,
+    "references": [
+      "purchase_001"
+    ],
+    "notes": "Reference the 12 September 1985 purchase deed by which Hendrik and Maria acquired the property"
+  },
+  {
+    "document_id": "sale_015",
+    "filename": "sale_015.pdf",
+    "type": "sale_deed",
+    "date": "2023-08-28",
+    "parties": {
+      "sellers": [
+        "Thomas Janssen",
+        "Sarah Janssen-Peeters"
+      ],
+      "buyers": [
+        "Third-party purchasers"
+      ]
+    },
+    "property": {
+      "address": "Stationsstraat 8, 9000 Ghent, Belgium",
+      "type": "apartment",
+      "cadastral_ref": "Ghent, 3rd division, section F, number 904/M"
+    },
+    "amount": 275000,
+    "references": [
+      "purchase_003"
+    ],
+    "notes": "Reference Thomas and Sarah's acquisition of the apartment in the 7 May 2015 purchase deed"
+  },
+  {
+    "document_id": "will_012",
+    "filename": "will_012.pdf",
+    "type": "notarial_will",
+    "date": "2020-11-30",
+    "parties": {
+      "testator": [
+        "Hendrik Janssen"
+      ],
+      "residual_heirs": [
+        "Thomas Janssen",
+        "Emma Janssen"
+      ],
+      "specific_beneficiaries": [
+        "Sophie Janssen"
+      ]
+    },
+    "property": null,
+    "amount": 25000,
+    "references": [],
+    "notes": "Reflect prudent estate planning and a wish for fairness between Thomas and Emma"
+  },
+  {
+    "document_id": "will_013",
+    "filename": "will_013.pdf",
+    "type": "notarial_will",
+    "date": "2022-05-12",
+    "parties": {
+      "testator": [
+        "Maria Janssen-De Vos"
+      ],
+      "residual_heirs": [
+        "Thomas Janssen",
+        "Emma Janssen"
+      ],
+      "charitable_beneficiaries": [
+        "Sint-Jan Hospital Brugge Foundation"
+      ]
+    },
+    "property": null,
+    "amount": null,
+    "references": [],
+    "notes": "Read as a coordinated but independent estate plan"
+  }
+]

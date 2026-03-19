@@ -15,8 +15,6 @@ class DocumentType(str, Enum):
     property_donation = "property_donation"
     monetary_donation = "monetary_donation"
     power_of_attorney = "power_of_attorney"
-    power_of_attorney_general = "power_of_attorney_general"
-    power_of_attorney_limited = "power_of_attorney_limited"
     notarial_will = "notarial_will"
     mortgage_deed = "mortgage_deed"
     family_composition_certificate = "family_composition_certificate"
