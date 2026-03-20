@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.models.chat import ChatFilters, ChatRequest, ChatResponse, SourceDocument
 from app.models.documents import DocumentChunk
-from app.services.llm_service import LLMService, UNCERTAINTY_MESSAGE
+from app.services.llm_service import UNCERTAINTY_MESSAGE, LLMService
 from app.services.rag_service import RAGService
 
 logger = logging.getLogger(__name__)
@@ -154,22 +154,11 @@ def _build_sources(
     return list(grouped.values())
 
 
-def _build_answer(chunks: list[DocumentChunk]) -> str:
-    lines = ["Based on the retrieved documents, here are the most relevant excerpts:"]
-    for index, chunk in enumerate(chunks[:3], start=1):
-        excerpt = _normalize_excerpt(chunk.text, max_length=280)
-        page_hint = ""
-        if chunk.metadata.page_numbers:
-            page_hint = f" (page {chunk.metadata.page_numbers[0]})"
-        lines.append(f"{index}. {excerpt}{page_hint}")
-    return "\n".join(lines)
-
-
 @router.post("", response_model=ChatResponse)
 def post_chat(
     request: ChatRequest,
-    rag_service: RAGService = Depends(get_rag_service),
-    llm_service: LLMService = Depends(get_llm_service),
+    rag_service: RAGService = Depends(get_rag_service),  # noqa: B008
+    llm_service: LLMService = Depends(get_llm_service),  # noqa: B008
 ) -> ChatResponse:
     manifest = get_documents_manifest()
 
@@ -213,5 +202,12 @@ def post_chat(
         )
 
     sources = _build_sources(selected_chunks, manifest=manifest)
-    answer_text = _build_answer(selected_chunks)
-    return llm_service.build_response(answer_text=answer_text, sources=sources)
+    answer_text, is_uncertain = llm_service.generate_answer(
+        question=request.question,
+        chunks=selected_chunks,
+    )
+    return llm_service.build_response(
+        answer_text=answer_text,
+        sources=sources,
+        is_uncertain=is_uncertain,
+    )
