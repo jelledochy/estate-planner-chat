@@ -3,10 +3,9 @@ import streamlit as st
 
 st.set_page_config(page_title="Estate Planner Chat", page_icon=":scroll:", layout="wide")
 
-st.title("Estate Planner Chat")
-st.write("Streamlit UI for the Estate Planner project.")
-st.info(
-    "Start the backend in the devcontainer with:\n"
-    "`poetry run uvicorn app.main:app --host 0.0.0.0 --port 8000`"
-)
-st.write("Use the pages in the sidebar for chat, graph, and document views.")
+chat_page = st.Page("pages/1_chat.py", title="Chat", default=True)
+knowledge_graph_page = st.Page("pages/2_knowledge_graph.py", title="Knowledge Graph")
+documents_page = st.Page("pages/3_documents.py", title="Documents")
+
+navigation = st.navigation([chat_page, knowledge_graph_page, documents_page])
+navigation.run()
