@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -56,3 +56,19 @@ class DocumentChunk(AppBaseModel):
     text: str = Field(..., min_length=1)
     embedding_id: str | None = None
     metadata: ChunkMetadata
+
+
+class DocumentSummary(AppBaseModel):
+    document_id: str = Field(..., min_length=1)
+    filename: str = Field(..., min_length=1)
+    document_type: DocumentType | str = DocumentType.unknown
+    date: dt.date | None = None
+    parties: dict[str, list[str]] = Field(default_factory=dict)
+    property_details: dict[str, Any] | None = Field(default=None, alias="property")
+    amount: float | None = Field(default=None, ge=0)
+    references: list[str] = Field(default_factory=list)
+    notes: str | None = None
+
+
+class DocumentDetail(DocumentSummary):
+    full_text: str = ""
