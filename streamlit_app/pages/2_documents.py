@@ -146,12 +146,7 @@ def matches_search(document: dict[str, Any], search_query: str) -> bool:
     return query in haystack
 
 
-api_base_url = st.sidebar.text_input(
-    "Backend API URL",
-    value=st.session_state.get("documents_api_base_url", DEFAULT_API_BASE_URL),
-    help="FastAPI base URL used by the documents page.",
-)
-st.session_state["documents_api_base_url"] = api_base_url
+api_base_url = DEFAULT_API_BASE_URL
 
 with st.spinner("Loading documents..."):
     try:
