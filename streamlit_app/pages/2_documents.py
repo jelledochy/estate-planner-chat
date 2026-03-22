@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import os
 from typing import Any
 
@@ -8,6 +9,73 @@ import streamlit as st
 
 DEFAULT_API_BASE_URL = os.getenv("BACKEND_API_URL", "http://localhost:8000")
 ALL_DOCUMENT_TYPES_OPTION = "All"
+
+DOCUMENT_TYPE_STYLES: dict[str, dict[str, str]] = {
+    "purchase_contract": {
+        "icon": "🏠",
+        "label": "Purchase",
+        "bg": "#E7F4FF",
+        "border": "#B9DCFF",
+        "text": "#0D4A7A",
+    },
+    "sale_deed": {
+        "icon": "🏠",
+        "label": "Sale",
+        "bg": "#FFECD9",
+        "border": "#FFCFA2",
+        "text": "#8A4600",
+    },
+    "property_donation": {
+        "icon": "🏠",
+        "label": "Property Donation",
+        "bg": "#E9FAEF",
+        "border": "#BAEAC9",
+        "text": "#166534",
+    },
+    "monetary_donation": {
+        "icon": "💰",
+        "label": "Money Donation",
+        "bg": "#FFF8DE",
+        "border": "#F4E2A2",
+        "text": "#7A5A00",
+    },
+    "notarial_will": {
+        "icon": "✍️",
+        "label": "Will",
+        "bg": "#FBEAFF",
+        "border": "#E7C2F5",
+        "text": "#6A2A8A",
+    },
+    "power_of_attorney": {
+        "icon": "🖋️",
+        "label": "Power of Attorney",
+        "bg": "#EAF2FF",
+        "border": "#C4D6FF",
+        "text": "#1E429F",
+    },
+    "mortgage_deed": {
+        "icon": "🏦",
+        "label": "Mortgage",
+        "bg": "#FFEFF0",
+        "border": "#FFCDD2",
+        "text": "#9F1239",
+    },
+    "family_composition_certificate": {
+        "icon": "👪",
+        "label": "Family Certificate",
+        "bg": "#ECFEFF",
+        "border": "#B5EEF5",
+        "text": "#0B5663",
+    },
+    "unknown": {
+        "icon": "📄",
+        "label": "Document",
+        "bg": "#F3F4F6",
+        "border": "#D1D5DB",
+        "text": "#374151",
+    },
+}
+
 
 st.title("Documents")
 st.caption("Browse extracted documents and open a full document view.")
@@ -105,6 +173,85 @@ def format_amount(value: Any) -> str:
     return f"{amount:,.2f}"
 
 
+def canonical_document_type(raw_value: Any) -> str:
+    value = str(raw_value or "").strip().casefold()
+    if not value:
+        return "unknown"
+
+    if "power_of_attorney" in value or "volmacht" in value or "procuration" in value:
+        return "power_of_attorney"
+    if "property_donation" in value:
+        return "property_donation"
+    if "monetary_donation" in value or "donation_money" in value:
+        return "monetary_donation"
+    if "purchase" in value:
+        return "purchase_contract"
+    if "sale" in value:
+        return "sale_deed"
+    if "notarial_will" in value or value.startswith("will"):
+        return "notarial_will"
+    if "mortgage" in value:
+        return "mortgage_deed"
+    if "family_composition_certificate" in value:
+        return "family_composition_certificate"
+    return value
+
+
+def format_document_type_label(raw_value: Any) -> str:
+    canonical = canonical_document_type(raw_value)
+    style = DOCUMENT_TYPE_STYLES.get(canonical)
+    if style:
+        return style["label"]
+
+    text = str(raw_value or "").strip() or canonical
+    return text.replace("_", " ").strip().title() or "Document"
+
+
+def format_document_type_with_icon(raw_value: Any) -> str:
+    canonical = canonical_document_type(raw_value)
+    style = DOCUMENT_TYPE_STYLES.get(canonical, DOCUMENT_TYPE_STYLES["unknown"])
+    return f"{style['icon']} {format_document_type_label(raw_value)}"
+
+
+def render_document_type_badge_html(raw_value: Any) -> str:
+    canonical = canonical_document_type(raw_value)
+    style = DOCUMENT_TYPE_STYLES.get(canonical, DOCUMENT_TYPE_STYLES["unknown"])
+    label = html.escape(format_document_type_label(raw_value))
+    icon = html.escape(style["icon"])
+    return (
+        "<span class='doc-badge' "
+        f"style='background:{style['bg']}; border-color:{style['border']}; color:{style['text']};'>"
+        f"{icon} {label}</span>"
+    )
+
+
+def inject_document_styles() -> None:
+    st.markdown(
+        """
+        <style>
+        .doc-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            border: 1px solid;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            line-height: 1.1;
+            padding: 0.2rem 0.6rem;
+            white-space: nowrap;
+        }
+        .doc-detail-meta {
+            color: #5b6470;
+            font-size: 0.88rem;
+            margin-left: 0.5rem;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def format_parties_inline(raw_parties: Any) -> str:
     if not isinstance(raw_parties, dict):
         return "-"
@@ -146,6 +293,8 @@ def matches_search(document: dict[str, Any], search_query: str) -> bool:
     return query in haystack
 
 
+inject_document_styles()
+
 api_base_url = DEFAULT_API_BASE_URL
 
 with st.spinner("Loading documents..."):
@@ -159,17 +308,23 @@ if not documents:
     st.info("No documents were returned by `/api/documents`.")
     st.stop()
 
-all_document_types = sorted(
+canonical_filter_options = sorted(
     {
-        str(item.get("document_type") or "").strip()
+        canonical_document_type(item.get("document_type"))
         for item in documents
         if str(item.get("document_type") or "").strip()
-    }
+    },
+    key=lambda value: format_document_type_label(value).casefold(),
 )
 selected_document_type = st.selectbox(
     "Document type",
-    options=[ALL_DOCUMENT_TYPES_OPTION, *all_document_types],
+    options=[ALL_DOCUMENT_TYPES_OPTION, *canonical_filter_options],
     index=0,
+    format_func=lambda value: (
+        ALL_DOCUMENT_TYPES_OPTION
+        if value == ALL_DOCUMENT_TYPES_OPTION
+        else format_document_type_with_icon(value)
+    ),
 )
 search_text = st.text_input(
     "Search",
@@ -180,7 +335,8 @@ search_text = st.text_input(
 filtered_documents: list[dict[str, Any]] = []
 for document in documents:
     if selected_document_type != ALL_DOCUMENT_TYPES_OPTION:
-        if str(document.get("document_type") or "") != selected_document_type:
+        raw_document_type = document.get("document_type")
+        if canonical_document_type(raw_document_type) != selected_document_type:
             continue
 
     normalized_search = search_text.strip()
@@ -199,7 +355,7 @@ for document in filtered_documents:
     rows.append(
         {
             "Document ID": str(document.get("document_id") or ""),
-            "Type": str(document.get("document_type") or "unknown"),
+            "Type": format_document_type_with_icon(document.get("document_type")),
             "Date": format_date(document.get("date")),
             "Amount": format_amount(document.get("amount")),
             "Parties": format_parties_inline(document.get("parties")),
@@ -229,7 +385,14 @@ if selected_document_id:
     detail_filename = str(detail.get("filename") or "")
     detail_date = format_date(detail.get("date"))
 
-    st.caption(f"{detail_type} | {detail_date} | {detail_filename}")
+    st.markdown(
+        (
+            f"{render_document_type_badge_html(detail_type)}"
+            f"<span class='doc-detail-meta'>{html.escape(detail_date)} | "
+            f"{html.escape(detail_filename or '-')}</span>"
+        ),
+        unsafe_allow_html=True,
+    )
 
     detail_parties = detail.get("parties")
     if isinstance(detail_parties, dict) and detail_parties:
@@ -277,8 +440,12 @@ for document in filtered_documents:
 
     document_type = str(document.get("document_type") or "unknown")
     document_date = format_date(document.get("date"))
-    title = f"{document_id} - {document_type} - {document_date}"
-    with st.expander(title):
+    expander_title = (
+        f"{format_document_type_with_icon(document_type)} - "
+        f"{document_id} - {document_date}"
+    )
+    with st.expander(expander_title):
+        st.markdown(render_document_type_badge_html(document_type), unsafe_allow_html=True)
         st.write(f"Filename: {document.get('filename') or '-'}")
         st.write(f"Parties: {format_parties_inline(document.get('parties'))}")
         notes = str(document.get("notes") or "").strip()
