@@ -131,6 +131,20 @@ TIMELINE_EVENT_LABELS = {
     "unknown": "Document recorded",
 }
 
+GRAPH_NODE_ICON_BY_TYPE = {
+    "Person": "👤",
+    "Property": "🏠",
+    "Document": "📄",
+    "Node": "🔹",
+}
+
+GRAPH_NODE_COLOR_BY_TYPE = {
+    "Person": "#4A90E2",
+    "Property": "#2EAD67",
+    "Document": "#F39C12",
+    "Node": "#7F8C8D",
+}
+
 st.set_page_config(page_title="Estate Planner Chat", page_icon=":scroll:", layout="wide")
 
 
@@ -207,18 +221,32 @@ def to_agraph_nodes(raw_nodes: list[dict[str, Any]]) -> list[Node]:
         if not node_id:
             continue
 
+        node_type = str(raw.get("type") or "Node").strip() or "Node"
+
         try:
             size = int(raw.get("size", 20))
         except (TypeError, ValueError):
             size = 20
 
+        icon = GRAPH_NODE_ICON_BY_TYPE.get(node_type, GRAPH_NODE_ICON_BY_TYPE["Node"])
+        raw_label = str(raw.get("label") or node_id).strip() or node_id
+
+        node_color = str(
+            raw.get("color")
+            or GRAPH_NODE_COLOR_BY_TYPE.get(node_type)
+            or GRAPH_NODE_COLOR_BY_TYPE["Node"]
+        )
+
         nodes.append(
             Node(
                 id=node_id,
-                label=str(raw.get("label") or node_id),
-                title=str(raw.get("title") or ""),
-                size=max(size, 8),
-                color=str(raw.get("color") or "#7F8C8D"),
+                label=icon,
+                title=str(raw.get("title") or raw_label),
+                size=max(size, 20),
+                color=node_color,
+                shape="circle",
+                borderWidth=2,
+                font={"size": 18, "strokeWidth": 0},
             )
         )
     return nodes
