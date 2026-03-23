@@ -77,7 +77,6 @@ class StructuredAnswer(AppBaseModel):
 class ChatResponse(AppBaseModel):
     answer: str = Field(..., min_length=1)
     sources: list[SourceDocument] = Field(default_factory=list)
-    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     structured_answer: StructuredAnswer | None = None
     is_uncertain: bool = False
     uncertainty_message: str | None = None

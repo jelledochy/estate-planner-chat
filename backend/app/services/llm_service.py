@@ -25,7 +25,6 @@ MAX_CONTEXT_CHUNKS = 6
 MAX_CHUNK_CHARS = 1200
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?])\s+")
 
-
 class LLMService:
     def __init__(self) -> None:
         self.model_name = os.getenv("OPENAI_CHAT_MODEL", DEFAULT_OPENAI_MODEL)
@@ -108,10 +107,11 @@ class LLMService:
 
         final_uncertainty = is_uncertain or structured_uncertain
 
+        normalized_answer = answer_text.strip() or UNCERTAINTY_MESSAGE
+
         return ChatResponse(
-            answer=answer_text.strip() or UNCERTAINTY_MESSAGE,
+            answer=normalized_answer,
             sources=sources or [],
-            confidence=0.45 if final_uncertainty else 0.9,
             structured_answer=structured_answer,
             is_uncertain=final_uncertainty,
             uncertainty_message=UNCERTAINTY_MESSAGE if final_uncertainty else None,

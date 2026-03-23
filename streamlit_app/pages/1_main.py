@@ -365,11 +365,7 @@ def first_names_for_role_keywords(
     for role, role_names in parties.items():
         role_text = role.casefold()
         if any(keyword in role_text for keyword in role_keywords):
-            names.extend(
-                name
-                for name in role_names
-                if name.casefold() != "purchasing together"
-            )
+            names.extend(name for name in role_names if name.casefold() != "purchasing together")
     return unique_values(names)
 
 
@@ -605,9 +601,7 @@ def build_relationship_cards(
             }
         )
 
-    result_cards.sort(
-        key=lambda item: (-len(item["relationships"]), str(item["name"]).casefold())
-    )
+    result_cards.sort(key=lambda item: (-len(item["relationships"]), str(item["name"]).casefold()))
     return result_cards[:max_cards]
 
 
@@ -657,23 +651,173 @@ def unique_question_list(questions: list[str], *, limit: int) -> list[str]:
     return deduped
 
 
-def build_suggested_questions(documents: list[dict[str, Any]]) -> list[str]:
+def detect_query_topics(query: str | None) -> set[str]:
+    normalized = str(query or "").casefold()
+    if not normalized:
+        return set()
+
+    topics: set[str] = set()
+    if any(token in normalized for token in ("own", "owner", "ownership")):
+        topics.add("ownership")
+    if any(
+        token in normalized
+        for token in ("timeline", "chronolog", "when", "before", "after", "event")
+    ):
+        topics.add("timeline")
+    if any(
+        token in normalized
+        for token in ("related", "relationship", "family", "parent", "child", "spouse", "married")
+    ):
+        topics.add("relationship")
+    if any(token in normalized for token in ("donat", "gift")):
+        topics.add("donation")
+    if any(token in normalized for token in ("will", "beneficiar", "inherit")):
+        topics.add("will")
+    if any(token in normalized for token in ("power of attorney", "poa", "attorney")):
+        topics.add("poa")
+    if any(token in normalized for token in ("mortgage", "loan", "borrower", "lender")):
+        topics.add("mortgage")
+
+    return topics
+
+
+def first_known_party_name(document: dict[str, Any]) -> str | None:
+    parties = normalize_parties(document.get("parties"))
+    for names in parties.values():
+        for name in names:
+            candidate = str(name).strip()
+            if candidate and candidate.casefold() != "purchasing together":
+                return candidate
+    return None
+
+
+def get_recent_chat_context(
+    chat_messages: list[dict[str, Any]],
+) -> tuple[str | None, list[dict[str, Any]]]:
+    last_user_query: str | None = None
+    last_assistant_sources: list[dict[str, Any]] = []
+
+    for message in reversed(chat_messages):
+        role = str(message.get("role") or "").strip()
+        if role == "assistant" and not last_assistant_sources:
+            raw_sources = message.get("sources")
+            if isinstance(raw_sources, list):
+                last_assistant_sources = [item for item in raw_sources if isinstance(item, dict)]
+        if role == "user" and last_user_query is None:
+            content = str(message.get("content") or "").strip()
+            if content:
+                last_user_query = content
+
+        if last_user_query is not None and last_assistant_sources:
+            break
+
+    return last_user_query, last_assistant_sources
+
+
+def build_contextual_followup_questions(
+    *,
+    last_user_query: str | None,
+    last_assistant_sources: list[dict[str, Any]] | None,
+    documents_by_id: dict[str, dict[str, Any]],
+) -> list[str]:
+    if not last_user_query:
+        return []
+
+    topics = detect_query_topics(last_user_query)
+    sources = last_assistant_sources or []
+
+    context_document: dict[str, Any] | None = None
+    context_document_id: str | None = None
+    for source in sources:
+        source_document_id = str(source.get("document_id") or "").strip()
+        if not source_document_id:
+            continue
+        document = documents_by_id.get(source_document_id)
+        if document:
+            context_document = document
+            context_document_id = source_document_id
+            break
+
+    context_address = extract_property_address(context_document or {})
+    context_person = first_known_party_name(context_document or {})
+
+    followups: list[str] = []
+    if "ownership" in topics:
+        if context_address:
+            address = compact_address(context_address)
+            followups.append(f"Which documents prove current ownership of {address}?")
+            followups.append(f"Can you list ownership changes for {address} in order?")
+        else:
+            followups.append("Which documents are strongest proof of ownership in this answer?")
+
+    if "timeline" in topics:
+        if context_person:
+            followups.append(
+                f"What happened immediately before and after events involving {context_person}?"
+            )
+        followups.append("Which event in the timeline has the strongest supporting evidence?")
+
+    if "relationship" in topics:
+        if context_person:
+            followups.append(f"Which documents directly support {context_person}'s relationships?")
+        followups.append("Can you show only direct family relationships from the evidence?")
+
+    if "donation" in topics:
+        followups.append("Can you break down donations by year and recipient?")
+
+    if "will" in topics:
+        followups.append("How do the will provisions compare with prior donations or transfers?")
+
+    if "poa" in topics:
+        followups.append("Are there limits or conditions in the power-of-attorney documents?")
+
+    if "mortgage" in topics:
+        if context_address:
+            followups.append(
+                f"What obligations are tied to the mortgage on {compact_address(context_address)}?"
+            )
+        else:
+            followups.append("Which mortgage terms are most relevant to this answer?")
+
+    if context_document_id:
+        followups.append(
+            f"Can you summarize what {context_document_id} contributes to this answer?"
+        )
+
+    followups.append("What details are still uncertain or missing in the current evidence?")
+    return followups
+
+
+def build_suggested_questions(
+    documents: list[dict[str, Any]],
+    *,
+    last_user_query: str | None = None,
+    last_assistant_sources: list[dict[str, Any]] | None = None,
+    documents_by_id: dict[str, dict[str, Any]] | None = None,
+) -> list[str]:
     fallback_questions = [
         "Who owns property X?",
         "When did key estate events happen?",
         "Who is related to whom in this family?",
         "What donations were made and to whom?",
     ]
+
+    document_lookup = documents_by_id or build_documents_by_id(documents)
+    suggestions: list[str] = build_contextual_followup_questions(
+        last_user_query=last_user_query,
+        last_assistant_sources=last_assistant_sources,
+        documents_by_id=document_lookup,
+    )
+
     if not documents:
-        return fallback_questions
+        return (
+            unique_question_list([*suggestions, *fallback_questions], limit=6) or fallback_questions
+        )
 
-    suggestions: list[str] = []
-
+    dated_documents = [(parse_date(document.get("date")), document) for document in documents]
     dated_documents = [
-        (parse_date(document.get("date")), document)
-        for document in documents
+        (date_value, document) for date_value, document in dated_documents if date_value
     ]
-    dated_documents = [(date_value, document) for date_value, document in dated_documents if date_value]
     dated_documents.sort(key=lambda item: item[0])
 
     if len(dated_documents) >= 2:
@@ -683,11 +827,7 @@ def build_suggested_questions(documents: list[dict[str, Any]]) -> list[str]:
             f"Can you show a timeline of major events between {start_year} and {end_year}?"
         )
 
-    property_docs = [
-        document
-        for document in documents
-        if extract_property_address(document)
-    ]
+    property_docs = [document for document in documents if extract_property_address(document)]
     if property_docs:
         address = extract_property_address(property_docs[0]) or ""
         suggestions.append(f"Who owns the property at {compact_address(address)}?")
@@ -913,8 +1053,7 @@ def show_graph_error(exc: Exception) -> None:
 
     if isinstance(exc, httpx.RequestError):
         st.error(
-            "Could not reach backend API. "
-            "Check that FastAPI is running and API URL is correct."
+            "Could not reach backend API. " "Check that FastAPI is running and API URL is correct."
         )
         return
 
@@ -1012,9 +1151,7 @@ def render_relationship_cards(relationship_cards: list[dict[str, Any]]) -> None:
         name = html.escape(str(card.get("name") or "Unknown"))
         relationships = card.get("relationships") or []
 
-        relationship_items = "".join(
-            f"<li>{html.escape(str(item))}</li>" for item in relationships
-        )
+        relationship_items = "".join(f"<li>{html.escape(str(item))}</li>" for item in relationships)
 
         card_rows.append(
             (
@@ -1107,21 +1244,101 @@ def render_knowledge_graph(
 
 
 # ============================================================================
+# Chat Session Helpers
+# ============================================================================
+
+
+def build_chat_title_from_messages(messages: list[dict[str, Any]]) -> str | None:
+    for message in messages:
+        if str(message.get("role") or "").strip() != "user":
+            continue
+        content = str(message.get("content") or "").strip()
+        if content:
+            return shorten_text(content, max_length=32)
+    return None
+
+
+def create_chat_session(chat_index: int) -> dict[str, Any]:
+    return {
+        "id": f"chat-{chat_index}",
+        "title": f"Chat {chat_index}",
+        "messages": [],
+        "last_query": None,
+    }
+
+
+def initialize_chat_sessions_state() -> None:
+    if "chat_sessions" not in st.session_state:
+        initial_chat = create_chat_session(1)
+
+        legacy_messages = st.session_state.get("chat_messages")
+        if isinstance(legacy_messages, list):
+            initial_chat["messages"] = legacy_messages
+
+        legacy_last_query = st.session_state.get("last_query")
+        if isinstance(legacy_last_query, str) and legacy_last_query.strip():
+            initial_chat["last_query"] = legacy_last_query.strip()
+
+        auto_title = build_chat_title_from_messages(initial_chat["messages"])
+        if auto_title:
+            initial_chat["title"] = auto_title
+
+        st.session_state["chat_sessions"] = [initial_chat]
+
+    if "chat_counter" not in st.session_state:
+        st.session_state["chat_counter"] = max(1, len(st.session_state["chat_sessions"]))
+
+    if not st.session_state["chat_sessions"]:
+        fallback_chat = create_chat_session(1)
+        st.session_state["chat_sessions"] = [fallback_chat]
+        st.session_state["chat_counter"] = 1
+
+    if "active_chat_id" not in st.session_state:
+        st.session_state["active_chat_id"] = str(st.session_state["chat_sessions"][0]["id"])
+
+    if "pending_prompt" not in st.session_state:
+        st.session_state["pending_prompt"] = None
+
+
+def get_active_chat_session() -> dict[str, Any]:
+    chat_sessions = st.session_state.get("chat_sessions") or []
+    active_chat_id = str(st.session_state.get("active_chat_id") or "")
+
+    for chat in chat_sessions:
+        if str(chat.get("id") or "") == active_chat_id:
+            return chat
+
+    fallback_chat = chat_sessions[0]
+    st.session_state["active_chat_id"] = str(fallback_chat["id"])
+    return fallback_chat
+
+
+def create_new_chat_session() -> None:
+    st.session_state["chat_counter"] += 1
+    new_chat = create_chat_session(st.session_state["chat_counter"])
+    st.session_state["chat_sessions"].insert(0, new_chat)
+    st.session_state["active_chat_id"] = str(new_chat["id"])
+    st.session_state["pending_prompt"] = None
+
+
+def maybe_update_chat_title(chat: dict[str, Any], prompt: str) -> None:
+    title = str(chat.get("title") or "").strip()
+    if not title.startswith("Chat "):
+        return
+    next_title = shorten_text(prompt, max_length=32)
+    if next_title:
+        chat["title"] = next_title
+
+
+# ============================================================================
 # Initialize Session State
 # ============================================================================
 
 
-if "chat_messages" not in st.session_state:
-    st.session_state["chat_messages"] = []
+initialize_chat_sessions_state()
 
 if "api_base_url" not in st.session_state:
     st.session_state["api_base_url"] = DEFAULT_API_BASE_URL
-
-if "last_query" not in st.session_state:
-    st.session_state["last_query"] = None
-
-if "pending_prompt" not in st.session_state:
-    st.session_state["pending_prompt"] = None
 
 
 # ============================================================================
@@ -1132,6 +1349,8 @@ if "pending_prompt" not in st.session_state:
 st.title("💬 Estate Planner Chat")
 
 api_base_url = st.session_state["api_base_url"]
+active_chat = get_active_chat_session()
+active_chat_messages = active_chat["messages"]
 
 try:
     documents_index = fetch_documents_index(api_base_url)
@@ -1139,11 +1358,38 @@ except Exception:
     documents_index = []
 documents_by_id = build_documents_by_id(documents_index)
 
-_, clear_col = st.columns([5, 1])
-with clear_col:
-    if st.button("🗑️ Clear Chat", use_container_width=True):
-        st.session_state["chat_messages"] = []
-        st.session_state["last_query"] = None
+with st.sidebar:
+
+    if st.button("➕ New Chat", use_container_width=True):
+        create_new_chat_session()
+        st.rerun()
+
+    if st.button("🗑️ Clear Current Chat", use_container_width=True):
+        active_chat["messages"] = []
+        active_chat["last_query"] = None
+        st.session_state["pending_prompt"] = None
+        st.rerun()
+
+    st.markdown("---")
+    st.markdown("### Chat Log")
+
+    selected_chat_id: str | None = None
+    for chat in st.session_state["chat_sessions"]:
+        chat_id = str(chat.get("id") or "")
+        title = str(chat.get("title") or "").strip() or "Untitled chat"
+        label = shorten_text(title, max_length=26)
+        is_active = chat_id == str(st.session_state.get("active_chat_id") or "")
+
+        if st.button(
+            label,
+            key=f"chat-log-{chat_id}",
+            type="primary" if is_active else "secondary",
+            use_container_width=True,
+        ):
+            selected_chat_id = chat_id
+
+    if selected_chat_id and selected_chat_id != str(st.session_state.get("active_chat_id") or ""):
+        st.session_state["active_chat_id"] = selected_chat_id
         st.session_state["pending_prompt"] = None
         st.rerun()
 
@@ -1158,14 +1404,11 @@ tab_chat, tab_graph = st.tabs(["💬 Chat", "🔗 Knowledge Graph"])
 
 
 with tab_chat:
-    for message in st.session_state["chat_messages"]:
+    for message in active_chat_messages:
         with st.chat_message(message["role"]):
             st.write(message["content"])
 
             if message["role"] == "assistant":
-                confidence = message.get("confidence")
-                if confidence is not None:
-                    st.caption(f"⭐ Confidence: {confidence:.2f}")
 
                 if message.get("is_uncertain") and message.get("uncertainty_message"):
                     st.warning(message["uncertainty_message"])
@@ -1177,11 +1420,19 @@ with tab_chat:
                     documents_by_id=documents_by_id,
                 )
 
-    suggested_questions = build_suggested_questions(documents_index)
+    recent_user_query, recent_assistant_sources = get_recent_chat_context(active_chat_messages)
+    suggested_questions = build_suggested_questions(
+        documents_index,
+        last_user_query=recent_user_query,
+        last_assistant_sources=recent_assistant_sources,
+        documents_by_id=documents_by_id,
+    )
     selected_template = render_suggested_questions(suggested_questions)
     if selected_template:
         st.session_state["pending_prompt"] = selected_template
         st.rerun()
+
+    live_message_container = st.container()
 
     prompt = st.chat_input("Ask a question about the estate documents...")
     if prompt is None and st.session_state.get("pending_prompt"):
@@ -1190,31 +1441,27 @@ with tab_chat:
 
     if prompt:
         user_message = {"role": "user", "content": prompt}
-        st.session_state["chat_messages"].append(user_message)
-
-        with st.chat_message("user"):
-            st.write(prompt)
+        active_chat_messages.append(user_message)
+        maybe_update_chat_title(active_chat, prompt)
 
         payload: dict[str, Any] = {
             "question": prompt,
             "top_k": 5,
         }
 
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
-                try:
-                    response = post_chat_request(api_base_url, payload)
-                except Exception as exc:
-                    show_chat_error(exc)
-                    st.stop()
+        with live_message_container:
+            with st.chat_message("user"):
+                st.write(prompt)
+
+            with st.chat_message("assistant"):
+                with st.spinner("Thinking..."):
+                    try:
+                        response = post_chat_request(api_base_url, payload)
+                    except Exception as exc:
+                        show_chat_error(exc)
+                        st.stop()
 
         assistant_content = str(response.get("answer") or "").strip() or "No answer returned."
-
-        raw_confidence = response.get("confidence")
-        try:
-            confidence = float(raw_confidence)
-        except (TypeError, ValueError):
-            confidence = 0.0
 
         sources = normalize_sources(response.get("sources") or [])
         is_uncertain = bool(response.get("is_uncertain"))
@@ -1225,9 +1472,7 @@ with tab_chat:
             documents_by_id=documents_by_id,
         )
         timeline_events = (
-            timeline_candidates
-            if should_show_timeline(prompt, timeline_candidates)
-            else []
+            timeline_candidates if should_show_timeline(prompt, timeline_candidates) else []
         )
 
         relationship_cards: list[dict[str, Any]] = []
@@ -1248,7 +1493,6 @@ with tab_chat:
         assistant_message = {
             "role": "assistant",
             "content": assistant_content,
-            "confidence": confidence,
             "sources": sources,
             "is_uncertain": is_uncertain,
             "uncertainty_message": uncertainty_message,
@@ -1256,8 +1500,8 @@ with tab_chat:
             "relationship_cards": relationship_cards,
             "original_query": prompt,
         }
-        st.session_state["chat_messages"].append(assistant_message)
-        st.session_state["last_query"] = prompt
+        active_chat_messages.append(assistant_message)
+        active_chat["last_query"] = prompt
 
         st.rerun()
 
@@ -1270,15 +1514,15 @@ with tab_chat:
 with tab_graph:
     st.subheader("Query Visualization")
 
-    if st.session_state.get("last_query"):
-        last_query = str(st.session_state["last_query"] or "").strip()
+    last_query = str(active_chat.get("last_query") or "").strip()
+    if last_query:
         preview = shorten_text(last_query, max_length=100)
         st.info(f"📍 Auto-loaded from last chat query: **{preview}**")
 
         if st.button("🔄 Refresh Graph", use_container_width=True):
             render_knowledge_graph(
                 api_base_url,
-                st.session_state["last_query"],
+                last_query,
                 depth=2,
                 max_nodes=80,
                 max_seed_people=3,

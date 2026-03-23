@@ -195,7 +195,6 @@ def post_chat(
         return ChatResponse(
             answer="I couldn't find enough supporting text in the indexed documents.",
             sources=[],
-            confidence=0.0,
             structured_answer=None,
             is_uncertain=True,
             uncertainty_message=UNCERTAINTY_MESSAGE,
