@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -36,7 +37,7 @@ SKIP_NAMES = {
 }
 
 
-st.title("People")
+st.title("Persons")
 st.caption(
     "Person-level overview of possessions, static family-tree links, and supporting documents."
 )
@@ -228,6 +229,49 @@ def note_mentions_parent(note_text: str, parent: str) -> bool:
     return any(pattern in low for pattern in patterns)
 
 
+def note_mentions_grandchild(note_text: str) -> bool:
+    low = note_text.casefold()
+    return "granddaughter" in low or "grandson" in low or "grandchild" in low
+
+def surname_parts(name: str) -> set[str]:
+    tokens = normalize_text(name).casefold().replace("-", " ").split()
+    if len(tokens) <= 1:
+        return set()
+
+    parts: set[str] = set()
+    for token in tokens[1:]:
+        for fragment in re.findall(r"[a-z]+", token):
+            if len(fragment) >= 3:
+                parts.add(fragment)
+    return parts
+
+
+def shares_family_name(left: str, right: str) -> bool:
+    return bool(surname_parts(left).intersection(surname_parts(right)))
+
+
+def should_infer_parent_from_donation(
+    donor: str,
+    donee: str,
+    donees: list[str],
+) -> bool:
+    if shares_family_name(donor, donee):
+        return True
+
+    if len(donees) <= 1:
+        return True
+
+    # If another donee shares the donor family name, a non-matching donee is
+    # likely an in-law/partner rather than a direct child.
+    for other_donee in donees:
+        if names_match(other_donee, donee):
+            continue
+        if shares_family_name(donor, other_donee):
+            return False
+
+    return True
+
+
 def add_relation(
     relation_map: dict[tuple[str, str, str], set[str]],
     source: str,
@@ -287,7 +331,17 @@ def build_static_relationships(
 
         for donor in donors:
             for donee in donees:
-                add_relation(relations, donor, donee, "parent_of", document_id)
+                relation_type = (
+                    "grandparent_of"
+                    if note_mentions_grandchild(note_text)
+                    else "parent_of"
+                )
+                if relation_type == "parent_of" and not should_infer_parent_from_donation(
+                    donor, donee, donees
+                ):
+                    continue
+
+                add_relation(relations, donor, donee, relation_type, document_id)
 
         # Keep explicit parent statements from notes.
         for candidate_child in donees + residual_heirs + specific_beneficiaries:
@@ -299,6 +353,17 @@ def build_static_relationships(
         for testator in testators:
             for heir in residual_heirs:
                 add_relation(relations, testator, heir, "parent_of", document_id)
+
+    # If a pair appears as both parent and grandparent, keep grandparent only.
+    for source, target, relation in list(relations):
+        if relation != "grandparent_of":
+            continue
+
+        parent_key = (source, target, "parent_of")
+        parent_evidence = relations.get(parent_key)
+        if parent_evidence:
+            relations[(source, target, "grandparent_of")].update(parent_evidence)
+            relations.pop(parent_key, None)
 
     return relations
 
@@ -391,7 +456,7 @@ def build_property_rows(mentions: list[dict[str, Any]]) -> list[dict[str, str]]:
             {
                 "Property": address,
                 "Person role(s)": ", ".join(roles) if roles else "-",
-                "Evidence documents": ", ".join(docs) if docs else "-",
+                "Evidence": ", ".join(docs) if docs else "-",
             }
         )
 
@@ -671,7 +736,6 @@ if not all_people:
     st.stop()
 
 with st.sidebar:
-    st.markdown("---")
     st.markdown("### Person")
     selected_person = st.selectbox("Choose person", options=all_people, index=0)
 
@@ -717,7 +781,7 @@ with section_overview:
     else:
         st.info("No property links found for this person in document mentions.")
 
-    st.markdown("### Relationship Snapshot (Static Inference)")
+    st.markdown("### Relationship Snapshot")
     if relationship_rows:
         st.dataframe(relationship_rows, use_container_width=True, hide_index=True)
     else:
