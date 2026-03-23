@@ -634,17 +634,7 @@ if "api_base_url" not in st.session_state:
     st.session_state["api_base_url"] = DEFAULT_API_BASE_URL
 
 with st.sidebar:
-    st.markdown("### Backend")
-    new_api_base_url = st.text_input(
-        "Backend API URL",
-        value=st.session_state["api_base_url"],
-        help="Example: http://localhost:8000",
-    ).strip()
-    if new_api_base_url and new_api_base_url != st.session_state["api_base_url"]:
-        st.session_state["api_base_url"] = new_api_base_url.rstrip("/")
-        st.rerun()
-
-api_base_url = st.session_state["api_base_url"]
+    api_base_url = st.session_state["api_base_url"]
 
 with st.spinner("Loading people and document context..."):
     try:
@@ -666,7 +656,6 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("### Person")
     selected_person = st.selectbox("Choose person", options=all_people, index=0)
-    tree_depth = st.slider("Tree distance", min_value=1, max_value=4, value=2)
 
 relation_map = build_static_relationships(documents, all_people)
 mentions = build_person_mentions(documents, selected_person, all_people)
@@ -720,7 +709,7 @@ with section_overview:
 with section_family:
     st.markdown("### Static Family Tree (Document-Derived)")
     st.caption("Built from document party roles and relationship notes, not from the Neo4j knowledge graph.")
-    render_static_family_tree(selected_person, relation_map, max_depth=tree_depth)
+    render_static_family_tree(selected_person, relation_map, max_depth=2)
 
 with section_documents:
     st.markdown("### Documents Where This Person Is Mentioned")
