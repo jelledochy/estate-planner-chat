@@ -4,14 +4,13 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
-DEFAULT_GRAPH_SCHEMA_PATH = BACKEND_DIR / "data" / "artifacts" / "graph_schema.json"
 
 TYPE_SLUGS = {
     "Purchase contract": "purchase_contract",
@@ -422,7 +421,10 @@ def infer_references(records: list[PromptRecord]) -> dict[str, list[str]]:
                 if donees.intersection(candidate.parties.get("donees", [])):
                     refs.add(candidate.document_id)
 
-        if "family funds previously received" in lowered_text or "prior family support" in lowered_text:
+        if (
+            "family funds previously received" in lowered_text
+            or "prior family support" in lowered_text
+        ):
             buyers = set(record.parties.get("buyers", []))
             for candidate in records:
                 if candidate.document_type != "monetary_donation":
@@ -471,132 +473,6 @@ def build_manifest(records: list[PromptRecord]) -> list[dict[str, Any]]:
     return manifest
 
 
-def build_graph_schema(records: list[PromptRecord]) -> dict[str, Any]:
-    relationship_types = [
-        {
-            "type": "OWNS",
-            "from": "Person",
-            "to": "Property",
-            "properties": [],
-        },
-        {
-            "type": "SOLD",
-            "from": "Person",
-            "to": "Property",
-            "properties": ["price", "date"],
-        },
-        {
-            "type": "BOUGHT",
-            "from": "Person",
-            "to": "Property",
-            "properties": ["price", "date"],
-        },
-        {
-            "type": "DONATED_TO",
-            "from": "Person",
-            "to": "Person",
-            "properties": ["amount", "date"],
-        },
-        {
-            "type": "GRANTED_POWER_OF_ATTORNEY",
-            "from": "Person",
-            "to": "Person",
-            "properties": ["rights", "expiry"],
-        },
-        {
-            "type": "MARRIED_TO",
-            "from": "Person",
-            "to": "Person",
-            "properties": [],
-        },
-        {
-            "type": "PARENT_OF",
-            "from": "Person",
-            "to": "Person",
-            "properties": [],
-        },
-        {
-            "type": "CONCERNS",
-            "from": "Document",
-            "to": "Person",
-            "properties": [],
-        },
-        {
-            "type": "CONCERNS",
-            "from": "Document",
-            "to": "Property",
-            "properties": [],
-        },
-    ]
-
-    document_rules = {
-        "purchase_contract": [
-            {"relationship": "BOUGHT", "from_role": "buyers", "to_entity": "Property"},
-            {"relationship": "SOLD", "from_role": "sellers", "to_entity": "Property"},
-            {"relationship": "OWNS", "from_role": "buyers", "to_entity": "Property"},
-        ],
-        "sale_deed": [
-            {"relationship": "SOLD", "from_role": "sellers", "to_entity": "Property"},
-            {"relationship": "BOUGHT", "from_role": "buyers", "to_entity": "Property"},
-            {"relationship": "OWNS", "from_role": "buyers", "to_entity": "Property"},
-        ],
-        "property_donation": [
-            {"relationship": "DONATED_TO", "from_role": "donors", "to_role": "donees"},
-            {"relationship": "OWNS", "from_role": "donees", "to_entity": "Property"},
-        ],
-        "monetary_donation": [
-            {"relationship": "DONATED_TO", "from_role": "donors", "to_role": "donees"},
-        ],
-        "power_of_attorney": [
-            {
-                "relationship": "GRANTED_POWER_OF_ATTORNEY",
-                "from_role": "grantors",
-                "to_role": "attorneys",
-            },
-        ],
-        "notarial_will": [
-            {"relationship": "CONCERNS", "from_entity": "Document", "to_role": "testator"},
-            {"relationship": "CONCERNS", "from_entity": "Document", "to_entity": "Person"},
-        ],
-        "mortgage_deed": [
-            {"relationship": "CONCERNS", "from_entity": "Document", "to_role": "borrowers"},
-            {"relationship": "CONCERNS", "from_entity": "Document", "to_entity": "Property"},
-        ],
-        "family_composition_certificate": [
-            {
-                "relationship": "MARRIED_TO",
-                "from_role": "family_members",
-                "to_role": "family_members",
-            },
-            {
-                "relationship": "PARENT_OF",
-                "from_role": "family_members",
-                "to_role": "family_members",
-            },
-        ],
-    }
-
-    discovered_document_types = sorted({record.document_type for record in records})
-    discovered_party_roles = sorted(
-        {role for record in records for role in record.parties.keys()}
-    )
-
-    return {
-        "graph_name": "estate_planning_knowledge_graph",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source_prompts_dir": str(DEFAULT_PROMPTS_DIR),
-        "nodes": [
-            {"label": "Person", "primary_key": "name"},
-            {"label": "Property", "primary_key": "address"},
-            {"label": "Document", "primary_key": "document_id"},
-        ],
-        "relationships": relationship_types,
-        "document_type_relationship_rules": {
-            key: value for key, value in document_rules.items() if key in discovered_document_types
-        },
-        "discovered_document_types": discovered_document_types,
-        "discovered_party_roles": discovered_party_roles,
-    }
 
 
 def write_json(path: Path, payload: Any) -> None:
@@ -607,7 +483,6 @@ def write_json(path: Path, payload: Any) -> None:
 def main() -> int:
     prompts_dir = DEFAULT_PROMPTS_DIR.expanduser().resolve()
     manifest_path = DEFAULT_MANIFEST_PATH.expanduser().resolve()
-    graph_schema_path = DEFAULT_GRAPH_SCHEMA_PATH.expanduser().resolve()
 
     if not prompts_dir.exists():
         print(f"Prompts directory does not exist: {prompts_dir}", file=sys.stderr)
@@ -631,16 +506,10 @@ def main() -> int:
 
     records.sort(key=lambda item: item.document_id)
     manifest = build_manifest(records)
-    graph_schema = build_graph_schema(records)
 
     write_json(manifest_path, manifest)
-    write_json(graph_schema_path, graph_schema)
 
     print(f"Wrote {manifest_path} ({len(manifest)} document entries)")
-    print(
-        f"Wrote {graph_schema_path} "
-        f"({len(graph_schema.get('relationships', []))} relationship definitions)"
-    )
     return 0
 
 

@@ -24,7 +24,7 @@ help:
 	@echo "  make dev             - Run backend + UI together"
 	@echo "  make preprocess      - Run graph artifacts + OCR + embeddings"
 	@echo "  make generate-docs   - Generate synthetic PDFs and manifest"
-	@echo "  make graph-artifacts - Generate documents_manifest.json + graph_schema.json"
+	@echo "  make graph-artifacts - Generate documents_manifest.json"
 	@echo "  make ocr             - Extract text JSON from PDFs"
 	@echo "  make embeddings      - Build Chroma embeddings index"
 	@echo "  make populate-graph  - Upsert manifest data into Neo4j"
