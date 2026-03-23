@@ -13,7 +13,7 @@ from pydantic import BaseModel
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT_DIR = BACKEND_DIR / "data" / "pdfs"
 DEFAULT_OUTPUT_DIR = BACKEND_DIR / "data" / "extracted"
-DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "documents_manifest.json"
+DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
 
 
 class ExtractedPage(BaseModel):

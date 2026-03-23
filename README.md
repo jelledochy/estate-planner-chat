@@ -34,12 +34,12 @@ flowchart LR
 2. **`generate_documents.py`** uses OpenAI to generate formal legal text, writes:
    - synthetic PDFs to `backend/data/pdfs/`
    - text copies to `backend/data/documents/`
-   - metadata manifest entries in `backend/data/documents_manifest.json`
+   - metadata manifest entries in `backend/data/artifacts/documents_manifest.json`
 3. **`run_ocr.py`** extracts text from PDFs using PyMuPDF into structured JSON files in `backend/data/extracted/`.
 4. **`run_embeddings.py`** chunks extracted text and embeds chunks using `sentence-transformers`; vectors are upserted into **ChromaDB**.
 5. **`generate_graph_artifacts.py`** derives metadata and graph rules, generating:
-   - `documents_manifest.json`
-   - `graph_schema.json`
+   - `data/artifacts/documents_manifest.json`
+   - `data/artifacts/graph_schema.json`
 6. **`populate_graph.py`** reads manifest entries, infers entities/relationships, and upserts nodes/edges into **Neo4j**.
 7. At the end of preprocessing, runtime stores are ready:
    - **ChromaDB** for RAG retrieval

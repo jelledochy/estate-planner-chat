@@ -10,8 +10,8 @@ from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
-DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "documents_manifest.json"
-DEFAULT_GRAPH_SCHEMA_PATH = BACKEND_DIR / "data" / "graph_schema.json"
+DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
+DEFAULT_GRAPH_SCHEMA_PATH = BACKEND_DIR / "data" / "artifacts" / "graph_schema.json"
 
 TYPE_SLUGS = {
     "Purchase contract": "purchase_contract",

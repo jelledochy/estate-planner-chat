@@ -3,8 +3,7 @@ from __future__ import annotations
 """
 Generate synthetic estate planning PDFs and a metadata manifest.
 Run once: python -m preprocessing.generate_documents
-Reads prompts from preprocessing/prompts/, saves PDFs to data/pdfs/,
-and writes data/documents_manifest.json.
+Reads prompts from preprocessing/prompts/, saves PDFs to data/pdfs/.
 Skips documents whose PDF already exists (idempotent).
 """
 
@@ -37,7 +36,7 @@ load_dotenv(dotenv_path=ENV_PATH, override=True)
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 OUTPUT_DIR = Path(__file__).parent.parent / "data" / "pdfs"
 TEXT_OUTPUT_DIR = Path(__file__).parent.parent / "data" / "documents"
-MANIFEST_PATH = Path(__file__).parent.parent / "data" / "documents_manifest.json"
+MANIFEST_PATH = Path(__file__).parent.parent / "data" / "artifacts" / "documents_manifest.json"
 
 TYPE_SLUGS = {
     "Purchase contract": "purchase_contract",

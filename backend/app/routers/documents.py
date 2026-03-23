@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-MANIFEST_PATH = BACKEND_DIR / "data" / "documents_manifest.json"
+MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
 DOCUMENTS_TEXT_DIR = BACKEND_DIR / "data" / "documents"
 
 

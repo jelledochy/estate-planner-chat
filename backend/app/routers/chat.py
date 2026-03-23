@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-MANIFEST_PATH = BACKEND_DIR / "data" / "documents_manifest.json"
+MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
 MAX_EXPANDED_TOP_K = 80
 
 

@@ -11,7 +11,7 @@ from typing import Any, Iterable
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "documents_manifest.json"
+DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
 
 DEFAULT_NEO4J_URI = os.getenv("NEO4J_URI", "bolt://localhost:7687")
 DEFAULT_NEO4J_USER = os.getenv("NEO4J_USER", "neo4j")
