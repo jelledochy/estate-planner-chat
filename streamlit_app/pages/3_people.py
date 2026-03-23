@@ -175,7 +175,12 @@ def unique_people(names: list[str]) -> list[str]:
 
 def extract_people(documents: list[dict[str, Any]]) -> list[str]:
     names: list[str] = []
-    for document in documents:
+    ordered_documents = sorted(
+        documents,
+        key=lambda item: parse_date(item.get("date")) or dt.date.min,
+    )
+
+    for document in ordered_documents:
         parties = document.get("parties")
         if not isinstance(parties, dict):
             continue
@@ -260,7 +265,6 @@ def build_static_relationships(
         specific_beneficiaries = people_for_role(parties, "specific_beneficiaries", people)
 
         note_text = normalize_text(document.get("notes"))
-        note_low = note_text.casefold()
 
         raw_buyers = parties.get("buyers")
         has_together_marker = False
@@ -283,18 +287,18 @@ def build_static_relationships(
 
         for donor in donors:
             for donee in donees:
-                relation_type = "grandparent_of" if "granddaughter" in note_low or "grandson" in note_low else "parent_of"
-                add_relation(relations, donor, donee, relation_type, document_id)
+                add_relation(relations, donor, donee, "parent_of", document_id)
 
-        for testator in testators:
-            for heir in residual_heirs + specific_beneficiaries:
-                relation_type = "grandparent_of" if "granddaughter" in note_low or "grandson" in note_low else "parent_of"
-                add_relation(relations, testator, heir, relation_type, document_id)
-
+        # Keep explicit parent statements from notes.
         for candidate_child in donees + residual_heirs + specific_beneficiaries:
             for candidate_parent in people:
                 if note_mentions_parent(note_text, candidate_parent):
                     add_relation(relations, candidate_parent, candidate_child, "parent_of", document_id)
+
+        # Residual heirs can default to children; specific beneficiaries do not.
+        for testator in testators:
+            for heir in residual_heirs:
+                add_relation(relations, testator, heir, "parent_of", document_id)
 
     return relations
 
@@ -454,97 +458,73 @@ def build_relation_rows_for_person(
     return deduped
 
 
-def connected_people(
-    selected_person: str,
+def family_people_with_links(
     relation_map: dict[tuple[str, str, str], set[str]],
-    max_depth: int,
 ) -> set[str]:
-    adjacency: dict[str, set[str]] = defaultdict(set)
-    for (source, target, _relation) in relation_map:
-        adjacency[source].add(target)
-        adjacency[target].add(source)
-
-    selected = normalize_text(selected_person)
-    if not selected:
-        return set()
-
-    visited: set[str] = {selected}
-    frontier: set[str] = {selected}
-
-    for _ in range(max_depth):
-        next_frontier: set[str] = set()
-        for current in frontier:
-            for neighbor in adjacency.get(current) or set():
-                if neighbor in visited:
-                    continue
-                visited.add(neighbor)
-                next_frontier.add(neighbor)
-        frontier = next_frontier
-        if not frontier:
-            break
-
-    return visited
+    people: set[str] = set()
+    for (source, target, _relation), evidence_docs in relation_map.items():
+        if not evidence_docs:
+            continue
+        people.add(source)
+        people.add(target)
+    return people
 
 
-def build_tree_levels(
-    selected_person: str,
-    relation_map: dict[tuple[str, str, str], set[str]],
+def build_global_tree_levels(
     scope: set[str],
+    relation_map: dict[tuple[str, str, str], set[str]],
 ) -> dict[str, int]:
-    constraints: dict[str, list[tuple[str, int]]] = defaultdict(list)
+    levels = {person: 0 for person in scope}
 
-    for (source, target, relation) in relation_map:
+    lineage_constraints: list[tuple[str, str, int]] = []
+    partner_pairs: list[tuple[str, str]] = []
+    for (source, target, relation), _docs in relation_map.items():
         if source not in scope or target not in scope:
             continue
 
         if relation == "partner_of":
-            constraints[source].append((target, 0))
-            constraints[target].append((source, 0))
+            partner_pairs.append((source, target))
         elif relation == "parent_of":
-            constraints[source].append((target, 1))
-            constraints[target].append((source, -1))
-        else:  # grandparent_of
-            constraints[source].append((target, 2))
-            constraints[target].append((source, -2))
+            lineage_constraints.append((source, target, 1))
+        elif relation == "grandparent_of":
+            lineage_constraints.append((source, target, 2))
 
-    root = next((name for name in scope if names_match(name, selected_person)), None)
-    if not root:
-        root = normalize_text(selected_person)
+    iteration_budget = max(1, len(scope) * 4)
+    for _ in range(iteration_budget):
+        changed = False
 
-    levels: dict[str, int] = {root: 0}
-    queue: list[str] = [root]
+        for source, target, delta in lineage_constraints:
+            desired = levels[source] + delta
+            if desired > levels[target]:
+                levels[target] = desired
+                changed = True
 
-    while queue:
-        current = queue.pop(0)
-        current_level = levels[current]
-        for neighbor, delta in constraints.get(current) or []:
-            candidate_level = current_level + delta
-            if neighbor not in levels:
-                levels[neighbor] = candidate_level
-                queue.append(neighbor)
+        for left, right in partner_pairs:
+            partner_level = min(levels[left], levels[right])
+            if levels[left] != partner_level:
+                levels[left] = partner_level
+                changed = True
+            if levels[right] != partner_level:
+                levels[right] = partner_level
+                changed = True
 
-    for person in scope:
-        levels.setdefault(person, 0)
+        if not changed:
+            break
 
-    min_level = min(levels.values()) if levels else 0
-    if min_level < 0:
-        shift = -min_level
-        levels = {name: level + shift for name, level in levels.items()}
-
-    return levels
+    unique_levels = sorted(set(levels.values()))
+    compact_level = {value: idx for idx, value in enumerate(unique_levels)}
+    return {person: compact_level[level] for person, level in levels.items()}
 
 
 def render_static_family_tree(
-    selected_person: str,
     relation_map: dict[tuple[str, str, str], set[str]],
-    max_depth: int,
 ) -> None:
-    scope = connected_people(selected_person, relation_map, max_depth=max_depth)
+    scope = family_people_with_links(relation_map)
     if not scope:
         st.info("No family links inferred yet from the available documents.")
         return
 
-    level_by_person = build_tree_levels(selected_person, relation_map, scope)
+    level_by_person = build_global_tree_levels(scope, relation_map)
 
     node_names = sorted(
         scope,
@@ -552,17 +532,14 @@ def render_static_family_tree(
     )
     nodes: list[Node] = []
     for name in node_names:
+        level = level_by_person.get(name, 0)
         nodes.append(
             Node(
                 id=name,
                 label=name,
-                level=level_by_person.get(name, 0),
-                color=(
-                    PERSON_COLOR_SELECTED
-                    if names_match(name, selected_person)
-                    else PERSON_COLOR_DEFAULT
-                ),
-                size=30 if names_match(name, selected_person) else 22,
+                level=level,
+                color=PERSON_COLOR_SELECTED if level == 0 else PERSON_COLOR_DEFAULT,
+                size=30 if level == 0 else 22,
                 shape="dot",
             )
         )
@@ -611,8 +588,8 @@ def render_static_family_tree(
         return
 
     config = Config(
-        width=920,
-        height=560,
+        width=960,
+        height=620,
         directed=True,
         physics=False,
         hierarchical=True,
@@ -621,7 +598,7 @@ def render_static_family_tree(
         shakeTowards="roots",
         levelSeparation=180,
         nodeSpacing=220,
-        treeSpacing=260,
+        treeSpacing=280,
     )
     agraph(nodes=nodes, edges=edges, config=config)
 
@@ -683,7 +660,7 @@ if mentions:
         f"Most recent mention: {most_recent.get('document_id') or '-'} ({most_recent.get('date_text') or '-'})"
     )
 if relationship_rows:
-    summary_bits.append(f"Static family links inferred: {len(relationship_rows)}")
+    summary_bits.append(f"Family links inferred: {len(relationship_rows)}")
 if property_rows:
     summary_bits.append(f"Property involvement records: {len(property_rows)}")
 if summary_bits:
@@ -707,9 +684,9 @@ with section_overview:
         st.info("No static family links could be inferred yet for this person.")
 
 with section_family:
-    st.markdown("### Static Family Tree (Document-Derived)")
-    st.caption("Built from document party roles and relationship notes, not from the Neo4j knowledge graph.")
-    render_static_family_tree(selected_person, relation_map, max_depth=2)
+    st.markdown("### Family Tree (Document-Derived)")
+    st.caption("Built from document party roles and relationship notes.")
+    render_static_family_tree(relation_map)
 
 with section_documents:
     st.markdown("### Documents Where This Person Is Mentioned")
