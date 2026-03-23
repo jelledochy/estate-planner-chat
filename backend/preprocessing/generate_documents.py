@@ -1,11 +1,11 @@
-from __future__ import annotations
-
 """
 Generate synthetic estate planning PDFs and text copies.
 Run once: python -m preprocessing.generate_documents
 Reads prompts from preprocessing/prompts/, saves PDFs to data/pdfs/.
 Skips documents whose PDF already exists (idempotent).
 """
+
+from __future__ import annotations
 
 import os
 from pathlib import Path
