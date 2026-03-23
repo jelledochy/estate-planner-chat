@@ -474,46 +474,85 @@ def build_global_tree_levels(
     scope: set[str],
     relation_map: dict[tuple[str, str, str], set[str]],
 ) -> dict[str, int]:
-    levels = {person: 0 for person in scope}
-
-    lineage_constraints: list[tuple[str, str, int]] = []
+    # Fixed 3-row family tree:
+    # 0 = grandparents/top generation, 1 = parents + partners, 2 = children.
+    parent_edges: list[tuple[str, str]] = []
     partner_pairs: list[tuple[str, str]] = []
-    for (source, target, relation), _docs in relation_map.items():
-        if source not in scope or target not in scope:
+
+    for (source, target, relation), evidence_docs in relation_map.items():
+        if not evidence_docs or source not in scope or target not in scope:
             continue
 
-        if relation == "partner_of":
+        if relation == "parent_of":
+            parent_edges.append((source, target))
+        elif relation == "partner_of":
             partner_pairs.append((source, target))
-        elif relation == "parent_of":
-            lineage_constraints.append((source, target, 1))
-        elif relation == "grandparent_of":
-            lineage_constraints.append((source, target, 2))
 
-    iteration_budget = max(1, len(scope) * 4)
-    for _ in range(iteration_budget):
+    children_by_parent: dict[str, set[str]] = defaultdict(set)
+    parents_by_child: dict[str, set[str]] = defaultdict(set)
+    for parent, child in parent_edges:
+        children_by_parent[parent].add(child)
+        parents_by_child[child].add(parent)
+
+    parent_nodes = set(children_by_parent.keys())
+    child_nodes = set(parents_by_child.keys())
+
+    top_generation = {name for name in parent_nodes if name not in child_nodes}
+    if not top_generation:
+        top_generation = set(parent_nodes)
+
+    second_generation: set[str] = set()
+    for grandparent in top_generation:
+        second_generation.update(children_by_parent.get(grandparent) or set())
+
+    third_generation: set[str] = set()
+    for parent in second_generation:
+        third_generation.update(children_by_parent.get(parent) or set())
+
+    # Put partners on the same row as their linked family member.
+    changed = True
+    while changed:
         changed = False
-
-        for source, target, delta in lineage_constraints:
-            desired = levels[source] + delta
-            if desired > levels[target]:
-                levels[target] = desired
-                changed = True
-
         for left, right in partner_pairs:
-            partner_level = min(levels[left], levels[right])
-            if levels[left] != partner_level:
-                levels[left] = partner_level
+            if left in top_generation and right not in top_generation:
+                top_generation.add(right)
                 changed = True
-            if levels[right] != partner_level:
-                levels[right] = partner_level
+            if right in top_generation and left not in top_generation:
+                top_generation.add(left)
                 changed = True
 
-        if not changed:
-            break
+            if left in second_generation and right not in second_generation:
+                second_generation.add(right)
+                changed = True
+            if right in second_generation and left not in second_generation:
+                second_generation.add(left)
+                changed = True
 
-    unique_levels = sorted(set(levels.values()))
-    compact_level = {value: idx for idx, value in enumerate(unique_levels)}
-    return {person: compact_level[level] for person, level in levels.items()}
+            if left in third_generation and right not in third_generation:
+                third_generation.add(right)
+                changed = True
+            if right in third_generation and left not in third_generation:
+                third_generation.add(left)
+                changed = True
+
+    # Resolve overlaps with explicit row priority: top -> second -> third.
+    second_generation -= top_generation
+    third_generation -= top_generation
+    third_generation -= second_generation
+
+    # Any remaining linked people go in second row to keep the tree compact.
+    remaining = scope - top_generation - second_generation - third_generation
+    second_generation.update(remaining)
+
+    levels: dict[str, int] = {}
+    for name in top_generation:
+        levels[name] = 0
+    for name in second_generation:
+        levels[name] = 1
+    for name in third_generation:
+        levels[name] = 2
+
+    return levels
 
 
 def render_static_family_tree(
@@ -571,15 +610,17 @@ def render_static_family_tree(
             )
             continue
 
-        edge_label = "parent" if relation == "parent_of" else "grandparent"
-        edge_color = EDGE_COLOR_PARENT if relation == "parent_of" else EDGE_COLOR_GRANDPARENT
+        if relation != "parent_of":
+            # Skip direct grandparent->grandchild links in the visual tree.
+            continue
+
         edges.append(
             Edge(
                 source=source,
                 target=target,
-                label=edge_label,
+                label="parent",
                 title=f"Evidence: {title_docs}",
-                color=edge_color,
+                color=EDGE_COLOR_PARENT,
             )
         )
 
@@ -639,7 +680,7 @@ mentions = build_person_mentions(documents, selected_person, all_people)
 property_rows = build_property_rows(mentions)
 relationship_rows = build_relation_rows_for_person(selected_person, relation_map)
 
-related_people = {row["Person"] for row in relationship_rows}
+family_member_count = len(family_people_with_links(relation_map))
 
 
 # ============================================================================
@@ -647,11 +688,10 @@ related_people = {row["Person"] for row in relationship_rows}
 # ============================================================================
 
 
-metric_col_1, metric_col_2, metric_col_3, metric_col_4 = st.columns(4)
+metric_col_1, metric_col_2, metric_col_3 = st.columns(3)
 metric_col_1.metric("Documents Mentioned", len(mentions))
 metric_col_2.metric("Related Properties", len(property_rows))
-metric_col_3.metric("Family Links", len(relationship_rows))
-metric_col_4.metric("Known Relatives", len(related_people))
+metric_col_3.metric("Family Members", family_member_count)
 
 summary_bits: list[str] = []
 if mentions:
@@ -659,8 +699,8 @@ if mentions:
     summary_bits.append(
         f"Most recent mention: {most_recent.get('document_id') or '-'} ({most_recent.get('date_text') or '-'})"
     )
-if relationship_rows:
-    summary_bits.append(f"Family links inferred: {len(relationship_rows)}")
+if family_member_count:
+    summary_bits.append(f"Family members in tree: {family_member_count}")
 if property_rows:
     summary_bits.append(f"Property involvement records: {len(property_rows)}")
 if summary_bits:
