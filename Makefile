@@ -13,7 +13,7 @@ NEO4J_USER ?= neo4j
 NEO4J_PASSWORD ?= estate-planner-dev
 NEO4J_DATABASE ?= neo4j
 
-.PHONY: help install backend ui dev test lint format \
+.PHONY: help install backend ui app lint \
 	generate-docs graph-artifacts ocr embeddings preprocess populate-graph
 
 help:
@@ -28,9 +28,7 @@ help:
 	@echo "  make ocr             - Extract text JSON from PDFs"
 	@echo "  make embeddings      - Build Chroma embeddings index"
 	@echo "  make populate-graph  - Upsert manifest data into Neo4j"
-	@echo "  make test            - Run pytest"
 	@echo "  make lint            - Run ruff check"
-	@echo "  make format          - Run ruff format"
 
 install:
 	$(POETRY) install
@@ -59,12 +57,14 @@ embeddings:
 preprocess: graph-artifacts ocr embeddings
 
 populate-graph:
-	$(PYTHON) backend/preprocessing/populate_graph.py \
-		--neo4j-uri "$(NEO4J_URI)" \
-		--neo4j-user "$(NEO4J_USER)" \
-		--neo4j-password "$(NEO4J_PASSWORD)" \
-		--neo4j-database "$(NEO4J_DATABASE)"
+	NEO4J_URI="$(NEO4J_URI)" \
+	NEO4J_USER="$(NEO4J_USER)" \
+	NEO4J_PASSWORD="$(NEO4J_PASSWORD)" \
+	NEO4J_DATABASE="$(NEO4J_DATABASE)" \
+	$(PYTHON) backend/preprocessing/populate_graph.py
 
 lint:
 	$(POETRY) run ruff check .
 
+format:
+	$(POETRY) run ruff format .

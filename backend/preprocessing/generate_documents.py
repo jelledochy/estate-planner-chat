@@ -9,6 +9,7 @@ Skips documents whose PDF already exists (idempotent).
 """
 
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +18,7 @@ from typing import Dict, List, Optional, Tuple
 try:
     from dotenv import load_dotenv
 except ImportError:
-    def load_dotenv() -> bool:
+    def load_dotenv(*args: object, **kwargs: object) -> bool:
         return False
 
 try:
@@ -30,7 +31,8 @@ try:
 except ImportError:
     OpenAI = None
 
-load_dotenv()
+ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=True)
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 OUTPUT_DIR = Path(__file__).parent.parent / "data" / "pdfs"
@@ -188,11 +190,7 @@ def save_as_pdf(text: str, filepath: Path) -> None:
 
 def extract_section(text: str, header: str) -> List[str]:
     """Return the bullet lines under a prompt section."""
-    pattern = rf"^{re.escape(header)}:
-(.*?)(?:
-
-[A-Z][^
-]*:|\Z)"
+    pattern = rf"^{re.escape(header)}:\n(.*?)(?:\n\n[A-Z][^\n]*:|\Z)"
     match = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
     if not match:
         return []
@@ -344,15 +342,16 @@ def build_manifest_entry(prompt_file: Path) -> Dict[str, object]:
 def write_manifest() -> None:
     manifest = [build_manifest_entry(prompt_file) for prompt_file in sorted(PROMPTS_DIR.glob("*.txt"))]
     MANIFEST_PATH.write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "
-",
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     print(f"Wrote manifest to {MANIFEST_PATH}")
 
 
 def main() -> None:
-    api_key = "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"
+    api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+    if len(api_key) >= 2 and api_key[0] == api_key[-1] and ord(api_key[0]) in {34, 39}:
+        api_key = api_key[1:-1].strip()
     client = None
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     TEXT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -371,6 +370,8 @@ def main() -> None:
         if FPDF is None:
             raise RuntimeError("fpdf is not installed. PDF generation is unavailable.")
         if client is None:
+            if not api_key:
+                raise RuntimeError("OPENAI_API_KEY is not set. Cannot generate new documents.")
             client = OpenAI(api_key=api_key)
 
         print(f"Generating {pdf_name}...")

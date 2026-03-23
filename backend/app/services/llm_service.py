@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
@@ -15,7 +16,8 @@ from app.models.documents import DocumentChunk
 
 logger = logging.getLogger(__name__)
 
-load_dotenv()
+ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=True)
 
 UNCERTAINTY_MESSAGE = (
     "This answer is AI-generated and may be uncertain because it could not be fully validated."
@@ -25,10 +27,14 @@ MAX_CONTEXT_CHUNKS = 6
 MAX_CHUNK_CHARS = 1200
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?])\s+")
 
+
 class LLMService:
     def __init__(self) -> None:
         self.model_name = os.getenv("OPENAI_CHAT_MODEL", DEFAULT_OPENAI_MODEL)
-        self._api_key = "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" # (os.getenv("OPENAI_API_KEY") or "").strip()
+
+        self._api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+        if not self._api_key:
+            logger.warning("OPENAI_API_KEY is not set. Falling back to extractive summaries.")
         self._client = OpenAI(api_key=self._api_key, timeout=30.0) if self._api_key else None
 
     def validate_request(self, payload: dict) -> ChatRequest:
