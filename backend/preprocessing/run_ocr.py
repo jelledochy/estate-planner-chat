@@ -8,27 +8,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import fitz
-from pydantic import BaseModel
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.models.documents import ExtractedDocument, ExtractedPage
+
 DEFAULT_INPUT_DIR = BACKEND_DIR / "data" / "pdfs"
 DEFAULT_OUTPUT_DIR = BACKEND_DIR / "data" / "extracted"
 DEFAULT_MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
-
-
-class ExtractedPage(BaseModel):
-    page_number: int
-    text: str
-
-
-class ExtractedDocument(BaseModel):
-    document_id: str
-    filename: str
-    document_type: str
-    pages: list[ExtractedPage]
-    full_text: str
-    extraction_method: str
-    extracted_at: datetime
 
 
 def normalize_text(text: str) -> str:
