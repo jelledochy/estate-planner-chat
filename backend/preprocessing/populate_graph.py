@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -690,43 +689,6 @@ def upsert_graph(payload: GraphPayload, *, uri: str, user: str, password: str, d
             execute_batch(session, MERGE_DOCUMENT_REFERENCES_QUERY, payload.references)
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Populate the Neo4j knowledge graph from documents_manifest.json."
-    )
-    parser.add_argument(
-        "--manifest-path",
-        default=str(DEFAULT_MANIFEST_PATH),
-        help="Path to documents_manifest.json.",
-    )
-    parser.add_argument(
-        "--neo4j-uri",
-        default=DEFAULT_NEO4J_URI,
-        help="Neo4j Bolt URI (for example: bolt://neo4j:7687).",
-    )
-    parser.add_argument(
-        "--neo4j-user",
-        default=DEFAULT_NEO4J_USER,
-        help="Neo4j username.",
-    )
-    parser.add_argument(
-        "--neo4j-password",
-        default=DEFAULT_NEO4J_PASSWORD,
-        help="Neo4j password.",
-    )
-    parser.add_argument(
-        "--neo4j-database",
-        default=DEFAULT_NEO4J_DATABASE,
-        help="Neo4j database name.",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Parse and build payload only; do not write to Neo4j.",
-    )
-    return parser.parse_args()
-
-
 def print_counts(payload: GraphPayload) -> None:
     counts = payload.counts()
     print("Prepared graph payload:")
@@ -735,8 +697,11 @@ def print_counts(payload: GraphPayload) -> None:
 
 
 def main() -> int:
-    args = parse_args()
-    manifest_path = Path(args.manifest_path).expanduser().resolve()
+    manifest_path = DEFAULT_MANIFEST_PATH.expanduser().resolve()
+    neo4j_uri = DEFAULT_NEO4J_URI
+    neo4j_user = DEFAULT_NEO4J_USER
+    neo4j_password = DEFAULT_NEO4J_PASSWORD
+    neo4j_database = DEFAULT_NEO4J_DATABASE
 
     try:
         records = load_manifest(manifest_path)
@@ -752,13 +717,9 @@ def main() -> int:
 
     print_counts(payload)
 
-    if args.dry_run:
-        print("Dry run complete. No changes were written to Neo4j.")
-        return 0
-
-    if not args.neo4j_password:
+    if not neo4j_password:
         print(
-            "Neo4j password is empty. Provide --neo4j-password or set NEO4J_PASSWORD.",
+            "Neo4j password is empty. Set NEO4J_PASSWORD.",
             file=sys.stderr,
         )
         return 1
@@ -766,10 +727,10 @@ def main() -> int:
     try:
         upsert_graph(
             payload,
-            uri=args.neo4j_uri,
-            user=args.neo4j_user,
-            password=args.neo4j_password,
-            database=args.neo4j_database,
+            uri=neo4j_uri,
+            user=neo4j_user,
+            password=neo4j_password,
+            database=neo4j_database,
         )
     except Exception as exc:
         print(f"Failed to upsert graph into Neo4j: {exc}", file=sys.stderr)
@@ -777,7 +738,7 @@ def main() -> int:
 
     print(
         "Graph population completed successfully "
-        f"(uri={args.neo4j_uri}, database={args.neo4j_database})."
+        f"(uri={neo4j_uri}, database={neo4j_database})."
     )
     return 0
 

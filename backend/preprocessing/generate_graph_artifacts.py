@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
@@ -605,35 +604,10 @@ def write_json(path: Path, payload: Any) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description=(
-            "Generate documents_manifest.json and graph_schema.json from prompt templates."
-        )
-    )
-    parser.add_argument(
-        "--prompts-dir",
-        default=str(DEFAULT_PROMPTS_DIR),
-        help="Directory containing prompt .txt files.",
-    )
-    parser.add_argument(
-        "--manifest-path",
-        default=str(DEFAULT_MANIFEST_PATH),
-        help="Output path for generated documents manifest JSON.",
-    )
-    parser.add_argument(
-        "--graph-schema-path",
-        default=str(DEFAULT_GRAPH_SCHEMA_PATH),
-        help="Output path for generated graph schema JSON.",
-    )
-    return parser.parse_args()
-
-
 def main() -> int:
-    args = parse_args()
-    prompts_dir = Path(args.prompts_dir).expanduser().resolve()
-    manifest_path = Path(args.manifest_path).expanduser().resolve()
-    graph_schema_path = Path(args.graph_schema_path).expanduser().resolve()
+    prompts_dir = DEFAULT_PROMPTS_DIR.expanduser().resolve()
+    manifest_path = DEFAULT_MANIFEST_PATH.expanduser().resolve()
+    graph_schema_path = DEFAULT_GRAPH_SCHEMA_PATH.expanduser().resolve()
 
     if not prompts_dir.exists():
         print(f"Prompts directory does not exist: {prompts_dir}", file=sys.stderr)
