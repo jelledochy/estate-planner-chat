@@ -714,6 +714,26 @@ def get_recent_chat_context(
     return last_user_query, last_assistant_sources
 
 
+def get_recent_assistant_grounding_subgraph(
+    chat_messages: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    for message in reversed(chat_messages):
+        role = str(message.get("role") or "").strip()
+        if role != "assistant":
+            continue
+
+        raw_subgraph = message.get("grounding_subgraph")
+        if not isinstance(raw_subgraph, dict):
+            continue
+
+        has_nodes = isinstance(raw_subgraph.get("nodes"), list)
+        has_edges = isinstance(raw_subgraph.get("edges"), list)
+        if has_nodes and has_edges:
+            return raw_subgraph
+
+    return None
+
+
 def build_contextual_followup_questions(
     *,
     last_user_query: str | None,
@@ -910,7 +930,11 @@ def apply_app_styles() -> None:
         f"""
         <style>
         .stApp {{
-            background: radial-gradient(circle at top right, {palette["bg_glow"]} 0%, {palette["bg_base"]} 48%);
+            background: radial-gradient(
+                circle at top right,
+                {palette["bg_glow"]} 0%,
+                {palette["bg_base"]} 48%
+            );
             color: {palette["text"]};
         }}
         div[data-testid="stChatMessage"] {{
@@ -1060,6 +1084,70 @@ def show_graph_error(exc: Exception) -> None:
     st.error(f"Unexpected error while loading graph: {exc}")
 
 
+def render_grounding(
+    grounding: dict[str, Any] | None,
+    grounding_subgraph: dict[str, Any] | None,
+) -> None:
+    if not isinstance(grounding, dict):
+        return
+
+    top_nodes = grounding.get("top_nodes") if isinstance(grounding.get("top_nodes"), list) else []
+    focused_edges = (
+        grounding.get("focused_edges") if isinstance(grounding.get("focused_edges"), list) else []
+    )
+
+    model_name = str(grounding.get("embedding_model") or "unknown").strip()
+    ranking_method = str(grounding.get("ranking_method") or "unknown").strip()
+    subgraph_nodes = int(grounding.get("subgraph_node_count") or 0)
+    subgraph_edges = int(grounding.get("subgraph_edge_count") or 0)
+
+    with st.expander("🧭 Grounding (Top Node Embeddings)"):
+        st.caption(
+            f"model: {model_name} | ranking: {ranking_method} | "
+            f"subgraph nodes: {subgraph_nodes} | subgraph edges: {subgraph_edges}"
+        )
+
+        if top_nodes:
+            st.markdown("**Top grounded nodes**")
+            table_rows = []
+            for raw_node in top_nodes:
+                if not isinstance(raw_node, dict):
+                    continue
+                score = raw_node.get("score")
+                score_label = f"{float(score):.4f}" if isinstance(score, int | float) else "-"
+                table_rows.append(
+                    {
+                        "node": str(raw_node.get("label") or raw_node.get("id") or "-"),
+                        "type": str(raw_node.get("type") or "Node"),
+                        "score": score_label,
+                        "document_id": str(raw_node.get("document_id") or "-"),
+                    }
+                )
+            if table_rows:
+                st.table(table_rows)
+
+        if focused_edges:
+            st.markdown("**Focused edges**")
+            edge_rows: list[str] = []
+            for edge in focused_edges[:10]:
+                if not isinstance(edge, dict):
+                    continue
+                source = str(edge.get("source") or "").strip()
+                target = str(edge.get("target") or "").strip()
+                label = str(edge.get("label") or "RELATED_TO").strip()
+                if source and target:
+                    edge_rows.append(f"`{source}` -[{label}]-> `{target}`")
+            for row in edge_rows:
+                st.markdown(f"- {row}")
+
+        if isinstance(grounding_subgraph, dict):
+            meta = grounding_subgraph.get("meta")
+            if isinstance(meta, dict):
+                strategy = str(meta.get("strategy") or "").strip()
+                if strategy:
+                    st.caption(f"subgraph strategy: {strategy}")
+
+
 def render_sources(
     sources: list[dict[str, Any]],
     *,
@@ -1126,14 +1214,14 @@ def render_timeline(timeline_events: list[dict[str, Any]]) -> None:
         )
 
         timeline_rows.append(
-            (
+            
                 "<div class='timeline-item'>"
                 f"<div class='timeline-date'>{date_label}</div>"
                 f"<div class='timeline-title'>{title}</div>"
                 f"{details_html}"
                 f"{doc_html}"
                 "</div>"
-            )
+            
         )
 
     timeline_rows.append("</div>")
@@ -1154,12 +1242,12 @@ def render_relationship_cards(relationship_cards: list[dict[str, Any]]) -> None:
         relationship_items = "".join(f"<li>{html.escape(str(item))}</li>" for item in relationships)
 
         card_rows.append(
-            (
+            
                 "<div class='relationship-card'>"
                 f"<div class='relationship-name'>👤 {name}</div>"
                 f"<ul class='relationship-list'>{relationship_items}</ul>"
                 "</div>"
-            )
+            
         )
 
     card_rows.append("</div>")
@@ -1190,6 +1278,49 @@ def render_suggested_questions(questions: list[str]) -> str | None:
     return selected_question
 
 
+def render_graph_payload(
+    graph_payload: dict[str, Any] | None,
+    *,
+    source_label: str | None = None,
+) -> None:
+    if not isinstance(graph_payload, dict):
+        st.warning("No graph payload available.")
+        return
+
+    raw_nodes = graph_payload.get("nodes") or []
+    raw_edges = graph_payload.get("edges") or []
+
+    agraph_nodes = to_agraph_nodes(raw_nodes)
+    agraph_edges = to_agraph_edges(raw_edges)
+
+    if source_label:
+        st.caption(source_label)
+
+    st.write(f"**Nodes:** {len(agraph_nodes)} | **Edges:** {len(agraph_edges)}")
+
+    if not agraph_nodes:
+        st.warning("No nodes returned for this query.")
+        return
+
+    config = Config(
+        width=900,
+        height=600,
+        directed=True,
+        physics=True,
+        hierarchical=False,
+    )
+    selected_node_id = agraph(nodes=agraph_nodes, edges=agraph_edges, config=config)
+
+    if selected_node_id:
+        node_by_id = {
+            str(node.get("id")): node for node in raw_nodes if node.get("id") is not None
+        }
+        selected_node = node_by_id.get(str(selected_node_id))
+        if selected_node:
+            st.subheader("Selected node details")
+            st.json(selected_node)
+
+
 def render_knowledge_graph(
     api_base_url: str,
     query: str,
@@ -1213,34 +1344,10 @@ def render_knowledge_graph(
             show_graph_error(exc)
             return
 
-    raw_nodes = graph_payload.get("nodes") or []
-    raw_edges = graph_payload.get("edges") or []
-
-    agraph_nodes = to_agraph_nodes(raw_nodes)
-    agraph_edges = to_agraph_edges(raw_edges)
-
-    st.write(f"**Nodes:** {len(agraph_nodes)} | **Edges:** {len(agraph_edges)}")
-
-    if not agraph_nodes:
-        st.warning("No nodes returned for this query.")
-    else:
-        config = Config(
-            width=900,
-            height=600,
-            directed=True,
-            physics=True,
-            hierarchical=False,
-        )
-        selected_node_id = agraph(nodes=agraph_nodes, edges=agraph_edges, config=config)
-
-        if selected_node_id:
-            node_by_id = {
-                str(node.get("id")): node for node in raw_nodes if node.get("id") is not None
-            }
-            selected_node = node_by_id.get(str(selected_node_id))
-            if selected_node:
-                st.subheader("Selected node details")
-                st.json(selected_node)
+    render_graph_payload(
+        graph_payload,
+        source_label="Source: /api/graph/subgraph (query-derived)",
+    )
 
 
 # ============================================================================
@@ -1415,6 +1522,10 @@ with tab_chat:
 
                 render_timeline(message.get("timeline_events") or [])
                 render_relationship_cards(message.get("relationship_cards") or [])
+                render_grounding(
+                    message.get("grounding"),
+                    message.get("grounding_subgraph"),
+                )
                 render_sources(
                     message.get("sources") or [],
                     documents_by_id=documents_by_id,
@@ -1467,6 +1578,14 @@ with tab_chat:
         is_uncertain = bool(response.get("is_uncertain"))
         uncertainty_message = str(response.get("uncertainty_message") or "").strip() or None
 
+        raw_grounding = response.get("grounding")
+        grounding = raw_grounding if isinstance(raw_grounding, dict) else None
+
+        raw_grounding_subgraph = response.get("grounding_subgraph")
+        grounding_subgraph = (
+            raw_grounding_subgraph if isinstance(raw_grounding_subgraph, dict) else None
+        )
+
         timeline_candidates = build_timeline_events(
             sources=sources,
             documents_by_id=documents_by_id,
@@ -1494,6 +1613,8 @@ with tab_chat:
             "role": "assistant",
             "content": assistant_content,
             "sources": sources,
+            "grounding": grounding,
+            "grounding_subgraph": grounding_subgraph,
             "is_uncertain": is_uncertain,
             "uncertainty_message": uncertainty_message,
             "timeline_events": timeline_events,
@@ -1515,11 +1636,36 @@ with tab_graph:
     st.subheader("Query Visualization")
 
     last_query = str(active_chat.get("last_query") or "").strip()
-    if last_query:
+    latest_grounding_subgraph = get_recent_assistant_grounding_subgraph(active_chat_messages)
+
+    if latest_grounding_subgraph is not None:
+        if last_query:
+            preview = shorten_text(last_query, max_length=100)
+            st.info(f"📍 Auto-loaded from last chat query: **{preview}**")
+
+        st.success("Showing the exact grounding subgraph used by the latest assistant answer.")
+        render_graph_payload(
+            latest_grounding_subgraph,
+            source_label="Source: latest /api/chat grounding_subgraph (used by LLM)",
+        )
+
+        if last_query and st.button(
+            "🔄 Compare with Query-Derived Graph API View",
+            use_container_width=True,
+        ):
+            render_knowledge_graph(
+                api_base_url,
+                last_query,
+                depth=2,
+                max_nodes=80,
+                max_seed_people=3,
+                max_seed_properties=3,
+            )
+    elif last_query:
         preview = shorten_text(last_query, max_length=100)
         st.info(f"📍 Auto-loaded from last chat query: **{preview}**")
 
-        if st.button("🔄 Refresh Graph", use_container_width=True):
+        if st.button("🔄 Load Graph API View", use_container_width=True):
             render_knowledge_graph(
                 api_base_url,
                 last_query,

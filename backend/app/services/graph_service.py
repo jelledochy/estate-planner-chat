@@ -141,6 +141,55 @@ class GraphService:
         )
         return self._build_graph_payload(node_rows)
 
+    def get_seed_subgraph(
+        self,
+        seed_node_ids: list[str],
+        *,
+        depth: int = DEFAULT_SUBGRAPH_DEPTH,
+        max_nodes: int = DEFAULT_MAX_NODES,
+    ) -> dict[str, list[dict[str, Any]]]:
+        parsed = self._parse_public_node_ids(seed_node_ids)
+        if not any(parsed.values()):
+            return {"nodes": [], "edges": []}
+
+        safe_depth = self._sanitize_depth(depth)
+        safe_limit = self._sanitize_limit(max_nodes, default=DEFAULT_MAX_NODES)
+
+        query = f"""
+        MATCH (seed)
+        WHERE (
+            (seed:Person AND seed.name IN $person_names)
+            OR (seed:Property AND seed.address IN $property_addresses)
+            OR (seed:Document AND toLower(seed.document_id) IN $document_ids)
+            OR elementId(seed) IN $element_ids
+        )
+        OPTIONAL MATCH path = (seed)-[*1..{safe_depth}]-(neighbor)
+        WITH collect(DISTINCT seed) + collect(DISTINCT neighbor) AS nodes
+        UNWIND nodes AS node
+        WITH DISTINCT node
+        WHERE node IS NOT NULL
+        RETURN
+            elementId(node) AS element_id,
+            labels(node) AS labels,
+            properties(node) AS properties
+        ORDER BY
+            coalesce(head(labels(node)), "Node"),
+            coalesce(node.name, node.address, node.document_id, elementId(node))
+        LIMIT $limit
+        """
+
+        node_rows = self._run_read(
+            query,
+            {
+                "person_names": parsed["person_names"],
+                "property_addresses": parsed["property_addresses"],
+                "document_ids": parsed["document_ids"],
+                "element_ids": parsed["element_ids"],
+                "limit": safe_limit,
+            },
+        )
+        return self._build_graph_payload(node_rows)
+
     def query_relationships(self, person: str, relationship_type: str) -> list[dict[str, Any]]:
         person_name = person.strip()
         relation = self._normalize_relationship_type(relationship_type)
@@ -692,6 +741,49 @@ class GraphService:
             matches.append(normalized)
         return matches
 
+    @staticmethod
+    def _parse_public_node_ids(seed_node_ids: list[str]) -> dict[str, list[str]]:
+        person_names: list[str] = []
+        property_addresses: list[str] = []
+        document_ids: list[str] = []
+        element_ids: list[str] = []
+
+        for raw_node_id in seed_node_ids:
+            node_id = str(raw_node_id or "").strip()
+            if not node_id:
+                continue
+
+            lowered = node_id.casefold()
+            if lowered.startswith("person:"):
+                value = node_id.split(":", maxsplit=1)[1].strip()
+                if value and value not in person_names:
+                    person_names.append(value)
+                continue
+
+            if lowered.startswith("property:"):
+                value = node_id.split(":", maxsplit=1)[1].strip()
+                if value and value not in property_addresses:
+                    property_addresses.append(value)
+                continue
+
+            if lowered.startswith("document:"):
+                value = node_id.split(":", maxsplit=1)[1].strip().lower()
+                if value and value not in document_ids:
+                    document_ids.append(value)
+                continue
+
+            if lowered.startswith("node:"):
+                value = node_id.split(":", maxsplit=1)[1].strip()
+                if value and value not in element_ids:
+                    element_ids.append(value)
+
+        return {
+            "person_names": person_names,
+            "property_addresses": property_addresses,
+            "document_ids": document_ids,
+            "element_ids": element_ids,
+        }
+
     def _match_people_in_query(self, query_text: str, *, max_people: int) -> list[str]:
         person_names = self._load_person_names()
         if not person_names:
@@ -749,7 +841,9 @@ class GraphService:
 
             tokens = [token for token in self._tokenize(lowered_address) if len(token) > 2]
             overlap = sum(1 for token in tokens if token in query_tokens)
-            has_house_number_match = any(token.isdigit() and token in query_tokens for token in tokens)
+            has_house_number_match = any(
+                token.isdigit() and token in query_tokens for token in tokens
+            )
 
             if overlap >= 2 or (overlap >= 1 and has_house_number_match):
                 bonus = 20 if has_house_number_match else 0

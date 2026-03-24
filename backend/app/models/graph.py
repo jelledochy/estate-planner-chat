@@ -42,6 +42,10 @@ class GraphMeta(AppBaseModel):
     matched_document_ids: list[str] = Field(default_factory=list)
     relationship_type: str | None = None
 
+    seed_node_ids: list[str] = Field(default_factory=list)
+    seed_nodes: list[dict[str, Any]] = Field(default_factory=list)
+    retrieval_depth: int | None = None
+
 
 class GraphResponse(AppBaseModel):
     nodes: list[GraphNode] = Field(default_factory=list)

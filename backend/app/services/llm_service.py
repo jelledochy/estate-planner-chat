@@ -25,6 +25,8 @@ UNCERTAINTY_MESSAGE = (
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 MAX_CONTEXT_CHUNKS = 6
 MAX_CHUNK_CHARS = 1200
+MAX_CONTEXT_GROUNDED_NODES = 8
+MAX_CONTEXT_GROUNDED_EDGES = 10
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -53,6 +55,7 @@ class LLMService:
         *,
         question: str,
         chunks: list[DocumentChunk],
+        grounding: dict[str, Any] | None = None,
     ) -> tuple[str, bool]:
         """Return natural-language answer and uncertainty flag."""
         if not chunks:
@@ -62,10 +65,12 @@ class LLMService:
             return self._fallback_answer(chunks), True
 
         evidence = self._format_evidence(chunks)
+        grounding_context = self._format_grounding_context(grounding)
+
         system_prompt = (
             "You are an estate-planning assistant. "
             "Answer in a natural conversational style (not a raw chunk dump). "
-            "Use only the provided evidence snippets. "
+            "Use only the provided evidence snippets and grounding context. "
             "Do not invent names, amounts, dates, or properties. "
             "If evidence is incomplete, say what is unknown clearly."
         )
@@ -73,6 +78,7 @@ class LLMService:
             f"User question:\n{question.strip()}\n\n"
             "Evidence snippets:\n"
             f"{evidence}\n\n"
+            f"{grounding_context}\n\n"
             "Write a concise answer (about 3-7 sentences)."
         )
 
@@ -101,6 +107,8 @@ class LLMService:
         answer_text: str,
         raw_structured_output: str | None = None,
         sources: list[SourceDocument | dict] | None = None,
+        grounding: dict[str, Any] | None = None,
+        grounding_subgraph: dict[str, Any] | None = None,
         is_uncertain: bool = False,
     ) -> ChatResponse:
         structured_answer = None
@@ -119,6 +127,8 @@ class LLMService:
             answer=normalized_answer,
             sources=sources or [],
             structured_answer=structured_answer,
+            grounding=grounding,
+            grounding_subgraph=grounding_subgraph,
             is_uncertain=final_uncertainty,
             uncertainty_message=UNCERTAINTY_MESSAGE if final_uncertainty else None,
         )
@@ -137,6 +147,58 @@ class LLMService:
             )
 
         return "\n\n".join(lines)
+
+    def _format_grounding_context(self, grounding: dict[str, Any] | None) -> str:
+        if not isinstance(grounding, dict):
+            return "Knowledge-subgraph grounding: unavailable"
+
+        top_nodes = (
+            grounding.get("top_nodes") if isinstance(grounding.get("top_nodes"), list) else []
+        )
+        focused_edges = (
+            grounding.get("focused_edges")
+            if isinstance(grounding.get("focused_edges"), list)
+            else []
+        )
+
+        node_lines: list[str] = []
+        for index, raw_node in enumerate(top_nodes[:MAX_CONTEXT_GROUNDED_NODES], start=1):
+            if not isinstance(raw_node, dict):
+                continue
+            label = str(raw_node.get("label") or raw_node.get("id") or "unknown").strip()
+            node_type = str(raw_node.get("type") or "Node").strip()
+            score = raw_node.get("score")
+            doc_id = str(raw_node.get("document_id") or "").strip() or "-"
+            if isinstance(score, int | float):
+                score_text = f"{float(score):.3f}"
+            else:
+                score_text = "-"
+            node_lines.append(
+                f"[{index}] node={label}; type={node_type}; score={score_text}; doc_id={doc_id}"
+            )
+
+        edge_lines: list[str] = []
+        for raw_edge in focused_edges[:MAX_CONTEXT_GROUNDED_EDGES]:
+            if not isinstance(raw_edge, dict):
+                continue
+            source = str(raw_edge.get("source") or "").strip()
+            target = str(raw_edge.get("target") or "").strip()
+            relation = str(raw_edge.get("label") or "RELATED_TO").strip()
+            if source and target:
+                edge_lines.append(f"{source} -[{relation}]-> {target}")
+
+        embedding_model = str(grounding.get("embedding_model") or "").strip() or "unknown"
+        ranking_method = str(grounding.get("ranking_method") or "").strip() or "unknown"
+
+        sections = [
+            "Knowledge-subgraph grounding:",
+            f"embedding_model={embedding_model}; ranking_method={ranking_method}",
+            "Top grounded nodes:",
+            "\n".join(node_lines) if node_lines else "none",
+            "Focused edges:",
+            "\n".join(edge_lines) if edge_lines else "none",
+        ]
+        return "\n".join(sections)
 
     @staticmethod
     def _extract_answer_text(completion: Any) -> str:

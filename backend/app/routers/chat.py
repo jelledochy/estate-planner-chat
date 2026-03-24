@@ -8,9 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable
 
 from app.models.chat import ChatFilters, ChatRequest, ChatResponse, SourceDocument
 from app.models.documents import DocumentChunk
+from app.services.graph_grounding_service import GraphGroundingService
+from app.services.graph_service import GraphService
 from app.services.llm_service import UNCERTAINTY_MESSAGE, LLMService
 from app.services.rag_service import RAGService
 
@@ -21,6 +24,9 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = BACKEND_DIR / "data" / "artifacts" / "documents_manifest.json"
 MAX_EXPANDED_TOP_K = 80
+CHAT_EMBEDDING_SEED_COUNT = 6
+CHAT_EMBEDDING_EXPANSION_DEPTH = 2
+CHAT_EMBEDDING_SUBGRAPH_MAX_NODES = 80
 
 
 def get_rag_service() -> RAGService:
@@ -29,6 +35,11 @@ def get_rag_service() -> RAGService:
 
 def get_llm_service() -> LLMService:
     return LLMService()
+
+
+@lru_cache(maxsize=1)
+def get_graph_grounding_service() -> GraphGroundingService:
+    return GraphGroundingService()
 
 
 @lru_cache(maxsize=1)
@@ -154,11 +165,65 @@ def _build_sources(
     return list(grouped.values())
 
 
+def _build_graph_grounding(
+    *,
+    question: str,
+    graph_grounding_service: GraphGroundingService,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    try:
+        seed_nodes = graph_grounding_service.retrieve_seed_nodes(
+            query=question,
+            top_k=CHAT_EMBEDDING_SEED_COUNT,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Chroma seed retrieval failed for chat grounding: %s", exc)
+        return None, None
+
+    if not seed_nodes:
+        logger.warning("Chroma seed retrieval returned no nodes for query grounding.")
+        return None, None
+
+    seed_node_ids = [str(item.get("id") or "").strip() for item in seed_nodes if item.get("id")]
+    seed_node_ids = [node_id for node_id in seed_node_ids if node_id]
+    if not seed_node_ids:
+        return None, None
+
+    try:
+        with GraphService() as graph_service:
+            subgraph_payload = graph_service.get_seed_subgraph(
+                seed_node_ids,
+                depth=CHAT_EMBEDDING_EXPANSION_DEPTH,
+                max_nodes=CHAT_EMBEDDING_SUBGRAPH_MAX_NODES,
+            )
+    except (ServiceUnavailable, AuthError) as exc:
+        logger.warning("Neo4j unavailable during chat grounding: %s", exc)
+        return None, None
+    except Neo4jError as exc:
+        logger.warning("Neo4j query failed during chat grounding: %s", exc)
+        return None, None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Unexpected chat grounding failure: %s", exc)
+        return None, None
+
+    subgraph_payload["meta"] = graph_grounding_service.build_subgraph_meta(
+        seed_nodes=seed_nodes,
+        retrieval_depth=CHAT_EMBEDDING_EXPANSION_DEPTH,
+    )
+
+    grounding_payload = graph_grounding_service.build_grounding_from_seed_nodes(
+        seed_nodes=seed_nodes,
+        subgraph_payload=subgraph_payload,
+    )
+
+    return grounding_payload, subgraph_payload
+
+
 @router.post("", response_model=ChatResponse)
 def post_chat(
     request: ChatRequest,
     rag_service: RAGService = Depends(get_rag_service),  # noqa: B008
     llm_service: LLMService = Depends(get_llm_service),  # noqa: B008
+    graph_grounding_service: GraphGroundingService = Depends(get_graph_grounding_service),  # noqa: B008
 ) -> ChatResponse:
     manifest = get_documents_manifest()
 
@@ -196,17 +261,27 @@ def post_chat(
             answer="I couldn't find enough supporting text in the indexed documents.",
             sources=[],
             structured_answer=None,
+            grounding=None,
+            grounding_subgraph=None,
             is_uncertain=True,
             uncertainty_message=UNCERTAINTY_MESSAGE,
         )
 
     sources = _build_sources(selected_chunks, manifest=manifest)
+    grounding_payload, subgraph_payload = _build_graph_grounding(
+        question=request.question,
+        graph_grounding_service=graph_grounding_service,
+    )
+
     answer_text, is_uncertain = llm_service.generate_answer(
         question=request.question,
         chunks=selected_chunks,
+        grounding=grounding_payload,
     )
     return llm_service.build_response(
         answer_text=answer_text,
         sources=sources,
+        grounding=grounding_payload,
+        grounding_subgraph=subgraph_payload,
         is_uncertain=is_uncertain,
     )

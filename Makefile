@@ -14,7 +14,7 @@ NEO4J_PASSWORD ?= estate-planner-dev
 NEO4J_DATABASE ?= neo4j
 
 .PHONY: help install backend ui app lint \
-	generate-docs graph-artifacts ocr embeddings preprocess populate-graph
+	generate-docs graph-artifacts ocr embeddings preprocess populate-graph index-graph-chroma
 
 help:
 	@echo "Available targets:"
@@ -28,6 +28,7 @@ help:
 	@echo "  make ocr             - Extract text JSON from PDFs"
 	@echo "  make embeddings      - Build Chroma embeddings index"
 	@echo "  make populate-graph  - Upsert manifest data into Neo4j"
+	@echo "  make index-graph-chroma - Build Chroma ANN node index"
 	@echo "  make lint            - Run ruff check"
 
 install:
@@ -62,6 +63,9 @@ populate-graph:
 	NEO4J_PASSWORD="$(NEO4J_PASSWORD)" \
 	NEO4J_DATABASE="$(NEO4J_DATABASE)" \
 	$(PYTHON) backend/preprocessing/populate_graph.py
+
+index-graph-chroma:
+	$(PYTHON) backend/preprocessing/index_graph_nodes_chroma.py
 
 lint:
 	$(POETRY) run ruff check .

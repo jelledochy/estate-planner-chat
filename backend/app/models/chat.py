@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import datetime as dt
 from enum import Enum
+from typing import Any
 
 from pydantic import Field, model_validator
 
 from app.models import AppBaseModel
 from app.models.documents import DocumentType
+from app.models.graph import GraphResponse
 
 
 class ChatFilters(AppBaseModel):
@@ -87,5 +89,7 @@ class ChatResponse(AppBaseModel):
     answer: str = Field(..., min_length=1)
     sources: list[SourceDocument] = Field(default_factory=list)
     structured_answer: StructuredAnswer | None = None
+    grounding: dict[str, Any] | None = None
+    grounding_subgraph: GraphResponse | None = None
     is_uncertain: bool = False
     uncertainty_message: str | None = None
