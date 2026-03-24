@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import datetime as dt
+from enum import Enum
 
 from pydantic import Field, model_validator
 
 from app.models import AppBaseModel
 from app.models.documents import DocumentType
-from app.models.entities import TransactionType
 
 
 class ChatFilters(AppBaseModel):
@@ -29,6 +29,15 @@ class SourceDocument(AppBaseModel):
     document_type: DocumentType | str | None = None
     page_numbers: list[int] = Field(default_factory=list)
     excerpt: str | None = None
+
+
+class TransactionType(str, Enum):
+    purchase = "purchase"
+    sale = "sale"
+    property_donation = "property_donation"
+    monetary_donation = "monetary_donation"
+    mortgage = "mortgage"
+    inheritance = "inheritance"
 
 
 class StructuredTransaction(AppBaseModel):
