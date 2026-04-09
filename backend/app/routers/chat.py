@@ -3,14 +3,16 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.models.chat import ChatFilters, ChatRequest, ChatResponse, SourceDocument
 from app.models.documents import DocumentChunk
+from app.monitoring.database import get_db_service
 from app.services.llm_service import UNCERTAINTY_MESSAGE, LLMService
 from app.services.rag_service import RAGService
 
@@ -29,6 +31,52 @@ def get_rag_service() -> RAGService:
 
 def get_llm_service() -> LLMService:
     return LLMService()
+
+
+def _log_interaction_async(
+    user_question: str,
+    llm_answer: str,
+    retrieval_method: str,
+    llm_model: str,
+    retrieved_chunks: list[DocumentChunk],
+    top_k: int,
+    query_duration_ms: float,
+) -> None:
+    """
+    Log RAG interaction to database.
+
+    This runs synchronously but errors won't break the response.
+    For true async, consider moving to a background task queue.
+    """
+    try:
+        db = get_db_service()
+
+        # Convert chunks to dict format for logging
+        chunk_dicts = [
+            {
+                "chunk_id": chunk.chunk_id,
+                "text": chunk.text,
+                "metadata": {
+                    "document_id": chunk.metadata.document_id,
+                    "document_type": chunk.metadata.document_type,
+                    "page_numbers": chunk.metadata.page_numbers,
+                    "filename": None,
+                },
+            }
+            for chunk in retrieved_chunks
+        ]
+
+        db.log_rag_interaction(
+            user_question=user_question,
+            llm_answer=llm_answer,
+            retrieval_method=retrieval_method,
+            llm_model=llm_model,
+            retrieved_chunks=chunk_dicts,
+            top_k=top_k,
+            query_duration_ms=query_duration_ms,
+        )
+    except Exception as e:
+        logger.warning(f"Failed to log interaction to database: {e}")
 
 
 @lru_cache(maxsize=1)
@@ -160,6 +208,7 @@ def post_chat(
     rag_service: RAGService = Depends(get_rag_service),  # noqa: B008
     llm_service: LLMService = Depends(get_llm_service),  # noqa: B008
 ) -> ChatResponse:
+    start_time = time.time()
     manifest = get_documents_manifest()
 
     retrieval_top_k = request.top_k
@@ -205,8 +254,25 @@ def post_chat(
         question=request.question,
         chunks=selected_chunks,
     )
-    return llm_service.build_response(
+
+    response = llm_service.build_response(
         answer_text=answer_text,
         sources=sources,
         is_uncertain=is_uncertain,
     )
+
+    # Log interaction to database (non-blocking)
+    try:
+        _log_interaction_async(
+            user_question=request.question,
+            llm_answer=answer_text,
+            retrieval_method="hybrid",  # or could be from request
+            llm_model=llm_service.model_name,
+            retrieved_chunks=selected_chunks,
+            top_k=request.top_k,
+            query_duration_ms=(time.time() - start_time) * 1000,
+        )
+    except Exception as e:
+        logger.warning(f"Failed to log interaction: {e}")
+
+    return response

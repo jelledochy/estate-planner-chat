@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import chromadb
+from rank_bm25 import BM25Okapi
 from sentence_transformers import SentenceTransformer
 
 from app.models.documents import ChunkMetadata, DocumentChunk
@@ -47,7 +48,7 @@ NON_PERSON_NAME_MARKERS = (
 
 
 class RAGService:
-    """Simple runtime RAG search over persisted Chroma embeddings."""
+    """RAG search with hybrid retrieval: semantic search + BM25 keyword matching."""
 
     def __init__(
         self,
@@ -64,12 +65,27 @@ class RAGService:
         self._collection = self._client.get_or_create_collection(name=self.collection_name)
         self._embedding_model = SentenceTransformer(self.embedding_model_name)
 
+        # Initialize BM25 index from existing collection
+        self._bm25_index, self._bm25_chunks = self._build_bm25_index()
+
     def search(
         self,
         query: str,
         top_k: int = 5,
         filters: dict[str, Any] | Any | None = None,
+        use_hybrid: bool = True,
+        alpha: float = 0.5,
     ) -> list[DocumentChunk]:
+        """
+        Hybrid search combining semantic embeddings and BM25 keyword matching.
+
+        Args:
+            query: The search query
+            top_k: Number of results to return
+            filters: Metadata filters (document type, ID, person names)
+            use_hybrid: Use hybrid search (semantic + BM25). If False, uses semantic only.
+            alpha: Weight for hybrid scoring (0-1). Higher = more semantic weight.
+        """
         query_text = query.strip()
         if not query_text:
             return []
@@ -84,6 +100,7 @@ class RAGService:
         else:
             n_results = top_k
 
+        # Get semantic results
         query_embedding = self._encode_query(query_text)
         raw_result = self._collection.query(
             query_embeddings=[query_embedding],
@@ -91,8 +108,16 @@ class RAGService:
             where=where or None,
             include=["documents", "metadatas"],
         )
+        semantic_chunks = self._deserialize_chunks(raw_result)
 
-        chunks = self._deserialize_chunks(raw_result)
+        # Optionally combine with BM25 results
+        if use_hybrid:
+            bm25_chunks = self._search_bm25(query_text, top_k=n_results, filters=filters)
+            chunks = self._merge_hybrid_results(
+                semantic_chunks, bm25_chunks, alpha=alpha, top_k=n_results
+            )
+        else:
+            chunks = semantic_chunks
 
         if person_names_filter:
             wanted = {name.casefold() for name in person_names_filter}
@@ -114,6 +139,145 @@ class RAGService:
         if hasattr(embedding, "tolist"):
             return embedding.tolist()
         return list(embedding)
+
+    def _build_bm25_index(self) -> tuple[BM25Okapi | None, dict[str, DocumentChunk]]:
+        """Build BM25 index from entire collection."""
+        try:
+            all_result = self._collection.get(include=["documents", "metadatas"])
+            chunks = self._deserialize_chunks(
+                {
+                    "ids": [all_result.get("ids", [])],
+                    "documents": [all_result.get("documents", [])],
+                    "metadatas": [all_result.get("metadatas", [])],
+                }
+            )
+
+            if not chunks:
+                return None, {}
+
+            # Tokenize documents for BM25
+            tokenized_docs = [self._tokenize(chunk.text) for chunk in chunks]
+            bm25 = BM25Okapi(tokenized_docs)
+
+            # Map chunk_id to chunk for quick lookup
+            chunks_by_id = {chunk.chunk_id: chunk for chunk in chunks}
+
+            return bm25, chunks_by_id
+        except Exception:
+            # If BM25 fails to build, return None - system will fall back to semantic only
+            return None, {}
+
+    def _search_bm25(
+        self, query: str, top_k: int = 5, filters: dict[str, Any] | Any | None = None
+    ) -> list[DocumentChunk]:
+        """Search using BM25 keyword matching."""
+        if self._bm25_index is None or not self._bm25_chunks:
+            return []
+
+        tokenized_query = self._tokenize(query)
+        scores = self._bm25_index.get_scores(tokenized_query)
+
+        # Get top indices by BM25 score
+        if len(scores) == 0:
+            return []
+
+        ranked_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:top_k]
+
+        # Reconstruct chunk list with scores for later merging
+        result_chunks = []
+        chunk_ids = list(self._bm25_chunks.keys())
+
+        for idx in ranked_indices:
+            if idx < len(chunk_ids):
+                chunk_id = chunk_ids[idx]
+                chunk = self._bm25_chunks[chunk_id]
+                result_chunks.append((chunk, scores[idx]))
+
+        # Apply filters if needed
+        filter_where, _ = self._build_chroma_where(filters)
+        if filter_where:
+            filtered = []
+            for chunk, score in result_chunks:
+                if self._chunk_matches_filters(chunk, filter_where):
+                    filtered.append((chunk, score))
+            result_chunks = filtered
+
+        return [chunk for chunk, _ in result_chunks]
+
+    def _merge_hybrid_results(
+        self,
+        semantic_chunks: list[DocumentChunk],
+        bm25_chunks: list[DocumentChunk],
+        alpha: float = 0.5,
+        top_k: int = 5,
+    ) -> list[DocumentChunk]:
+        """
+        Merge semantic and BM25 results using reciprocal rank fusion (RRF).
+
+        Args:
+            semantic_chunks: Results from semantic search
+            bm25_chunks: Results from BM25 search
+            alpha: Weight for semantic search (0-1). BM25 weight = 1 - alpha.
+            top_k: Number of results to return
+        """
+        # Build rank scores using RRF with weighting
+        score_map: dict[str, float] = {}
+
+        # Score from semantic search
+        for rank, chunk in enumerate(semantic_chunks):
+            rrf_score = (alpha * 1.0) / (60 + rank)
+            score_map[chunk.chunk_id] = score_map.get(chunk.chunk_id, 0) + rrf_score
+
+        # Score from BM25 search
+        for rank, chunk in enumerate(bm25_chunks):
+            rrf_score = ((1 - alpha) * 1.0) / (60 + rank)
+            score_map[chunk.chunk_id] = score_map.get(chunk.chunk_id, 0) + rrf_score
+
+        # Combine unique chunks and sort by combined score
+        chunk_map = {chunk.chunk_id: chunk for chunk in semantic_chunks + bm25_chunks}
+        merged = sorted(
+            [chunk_map[cid] for cid in score_map.keys()],
+            key=lambda c: score_map[c.chunk_id],
+            reverse=True,
+        )
+
+        return merged[:top_k]
+
+    def _tokenize(self, text: str) -> list[str]:
+        """Simple tokenization for BM25."""
+        # Convert to lowercase and split on whitespace and punctuation
+        text_lower = text.lower()
+        # Simple split: remove common punctuation
+        import string
+
+        translator = str.maketrans("", "", string.punctuation.replace("-", ""))
+        text_clean = text_lower.translate(translator)
+        return text_clean.split()
+
+    def _chunk_matches_filters(self, chunk: DocumentChunk, where_filters: dict[str, Any]) -> bool:
+        """Check if a chunk matches the Chroma where filters."""
+        if not where_filters:
+            return True
+
+        # Handle $and clause
+        if "$and" in where_filters:
+            return all(
+                self._chunk_matches_filters(chunk, clause) for clause in where_filters["$and"]
+            )
+
+        # Handle document_type filter
+        if "document_type" in where_filters:
+            filter_value = where_filters["document_type"]
+            if isinstance(filter_value, dict) and "$in" in filter_value:
+                return chunk.metadata.document_type in filter_value["$in"]
+
+        # Handle document_id filter
+        if "document_id" in where_filters:
+            filter_value = where_filters["document_id"]
+            if isinstance(filter_value, dict) and "$in" in filter_value:
+                return chunk.metadata.document_id in filter_value["$in"]
+
+        return True
 
     def _build_chroma_where(
         self, filters: dict[str, Any] | Any | None
@@ -189,7 +353,9 @@ class RAGService:
         *,
         fallback_index: int,
     ) -> ChunkMetadata:
-        document_id = str(raw_metadata.get("document_id") or self._document_id_from_chunk_id(chunk_id))
+        document_id = str(
+            raw_metadata.get("document_id") or self._document_id_from_chunk_id(chunk_id)
+        )
         document_type = str(raw_metadata.get("document_type") or "unknown")
         page_number = self._coerce_int(raw_metadata.get("page_number"), default=0)
         chunk_index = self._chunk_index_from_chunk_id(chunk_id, fallback=fallback_index)
